@@ -1,3 +1,4 @@
+import { rowFieldErrors } from "@/lib/applicant-fields";
 import { applyFieldValue, emptyApplicant, type MappedApplicant } from "@/lib/map-answers";
 
 const HEADER_ALIASES: Record<string, string> = {
@@ -34,6 +35,21 @@ const HEADER_ALIASES: Record<string, string> = {
   stage: "stage",
   note: "note",
   notes: "note",
+  score: "hand_score",
+  hand_score: "hand_score",
+  year_or_grad: "year_or_grad",
+  major: "major",
+  based_in: "based_in",
+  key_skills: "key_skills",
+  notable_work: "notable_work",
+  resume_attached: "resume_attached",
+  why_this_score: "why_this_score",
+  applied_date: "applied_date",
+  emails: "emails",
+  url_1: "url_1",
+  url_2: "url_2",
+  url_3: "url_3",
+  email_text: "email_text",
 };
 
 export function parseCsv(text: string) {
@@ -154,7 +170,52 @@ function mergeApplicants(current: MappedApplicant, next: MappedApplicant): Mappe
     positionSlug: next.positionSlug || current.positionSlug,
     stageKey: next.stageKey || current.stageKey,
     note: [current.note, next.note].filter(Boolean).join("\n") || null,
+    handScore: next.handScore ?? current.handScore,
+    handScoreError: next.handScoreError ?? current.handScoreError,
+    yearOrGrad: next.yearOrGrad || current.yearOrGrad,
+    major: next.major || current.major,
+    basedIn: next.basedIn || current.basedIn,
+    keySkills: next.keySkills || current.keySkills,
+    notableWork: next.notableWork || current.notableWork,
+    resumeAttached: next.resumeAttached ?? current.resumeAttached,
+    resumeAttachedError: next.resumeAttachedError ?? current.resumeAttachedError,
+    whyThisScore: next.whyThisScore || current.whyThisScore,
+    appliedDate: next.appliedDate ?? current.appliedDate,
+    appliedDateError: next.appliedDateError ?? current.appliedDateError,
+    emails: mergeEmails(current.email, current.emails, next.emails),
+    url1: next.url1 || current.url1,
+    url2: next.url2 || current.url2,
+    url3: next.url3 || current.url3,
+    emailText: next.emailText || current.emailText,
     answers: { ...current.answers, ...next.answers },
     resumeUrls: next.resumeUrls.length ? next.resumeUrls : current.resumeUrls,
   };
+}
+
+export function partitionImportRows(rows: MappedApplicant[]) {
+  const valid: MappedApplicant[] = [];
+  const errors: string[] = [];
+  rows.forEach((row, index) => {
+    const issues = rowFieldErrors(row);
+    if (issues.length === 0) {
+      valid.push(row);
+      return;
+    }
+    const who = row.email || row.name || `row ${index + 2}`;
+    errors.push(`${who}: ${issues.join("; ")}`);
+  });
+  return { valid, errors };
+}
+
+function mergeEmails(primary: string | null, current: string[], next: string[]) {
+  if (next.length === 0) return current;
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const email of [primary, ...current, ...next]) {
+    const normalized = email?.trim().toLowerCase() ?? "";
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    merged.push(normalized);
+  }
+  return merged;
 }

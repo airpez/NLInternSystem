@@ -98,6 +98,64 @@ describeDb("database", () => {
     expect(saved?.source).toBe("csv_import");
   });
 
+  it("stores the PDF columns and rejects a score outside 1-5", async () => {
+    const [owner] = await db.select().from(admins).limit(1);
+    const [position] = await db.select().from(positions).where(eq(positions.slug, "software-factory-intern")).limit(1);
+    const table = parseCsv(
+      [
+        "score,name,school,year_or_grad,major,based_in,key_skills,notable_work,resume_attached,why_this_score,applied_date,emails,url_1,url_2,url_3,email_text,phone",
+        '4,PDF Person,State U,2026,CS,London,Python,A paper,yes,Strong writing,12/10/2024,"vitest-pdf@example.com; other@example.com",https://a.example,https://b.example,,"Hello Lee,',
+        'this is the email.",555-0100',
+        "9,Bad Score,State U,2026,CS,London,,,,,1/2/2024,vitest-bad-score@example.com,,,,,",
+      ].join("\n"),
+    );
+    const mapping = Object.fromEntries(table.headers.map((header) => [header, header === "score" ? "hand_score" : header]));
+    const rows = mapCsvRows({ headers: table.headers, rows: table.rows, mapping });
+    const summary = await importApplicants({
+      rows,
+      defaultPositionId: position!.id,
+      adminId: owner!.id,
+    });
+    expect(summary.errors).toEqual([
+      "vitest-bad-score@example.com: score must be an integer from 1 to 5 (got 9)",
+    ]);
+    expect(summary.createdApplicants).toBe(1);
+    const [missing] = await db.select().from(applicants).where(eq(applicants.email, "vitest-bad-score@example.com"));
+    expect(missing).toBeUndefined();
+
+    const [saved] = await db.select().from(applicants).where(eq(applicants.email, "vitest-pdf@example.com"));
+    expect(saved?.handScore).toBe(4);
+    expect(saved?.name).toBe("PDF Person");
+    expect(saved?.school).toBe("State U");
+    expect(saved?.yearOrGrad).toBe("2026");
+    expect(saved?.major).toBe("CS");
+    expect(saved?.basedIn).toBe("London");
+    expect(saved?.usBased).toBeNull();
+    expect(saved?.keySkills).toBe("Python");
+    expect(saved?.notableWork).toBe("A paper");
+    expect(saved?.resumeAttached).toBe("yes");
+    expect(saved?.whyThisScore).toBe("Strong writing");
+    expect(saved?.appliedDate).toBe("2024-12-10");
+    expect(saved?.emails).toEqual(["vitest-pdf@example.com", "other@example.com"]);
+    expect(saved?.url1).toBe("https://a.example");
+    expect(saved?.url2).toBe("https://b.example");
+    expect(saved?.url3).toBeNull();
+    expect(saved?.emailText).toBe("Hello Lee,\nthis is the email.");
+    expect(saved?.phone).toBe("555-0100");
+
+    const [application] = await db
+      .select({ stageId: applications.stageId })
+      .from(applications)
+      .where(eq(applications.applicantId, saved!.id));
+    const kinds = await db
+      .select({ type: activities.type })
+      .from(activities)
+      .innerJoin(applications, eq(activities.applicationId, applications.id))
+      .where(eq(applications.applicantId, saved!.id));
+    expect(kinds.map((row) => row.type)).toEqual(["import"]);
+    expect(application?.stageId).toBeTruthy();
+  });
+
   it("accepts a Formbricks response once and ignores the retry", async () => {
     const responseId = `vitest-response-${Date.now()}`;
     const payload: FormbricksPayload = {

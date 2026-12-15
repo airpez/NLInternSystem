@@ -28,6 +28,9 @@ async function ApplicationContent({ params }: { params: Promise<{ id: string }> 
     ["GitHub", applicant.githubUrl],
     ["LinkedIn", applicant.linkedinUrl],
     ["Portfolio", applicant.portfolioUrl],
+    ["URL 1", applicant.url1],
+    ["URL 2", applicant.url2],
+    ["URL 3", applicant.url3],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
 
   return (
@@ -65,7 +68,25 @@ async function ApplicationContent({ params }: { params: Promise<{ id: string }> 
             <Fact label="Reviewer score" value={scoreLabel(application.reviewerScore)} />
             <Fact label="Total" value={scoreLabel(application.totalScore)} />
             <Fact label="Last activity" value={formatWhen(application.lastActivityAt)} />
+            <Fact label="Hand score" value={applicant.handScore == null ? null : String(applicant.handScore)} />
+            <Fact label="Why this score" value={applicant.whyThisScore} />
+            <Fact label="Year or grad" value={applicant.yearOrGrad} />
+            <Fact label="Major" value={applicant.major} />
+            <Fact label="Based in" value={applicant.basedIn} />
+            <Fact label="Applied" value={applicant.appliedDate} />
+            <Fact label="Resume attached" value={applicant.resumeAttached} />
+            <Fact label="Key skills" value={applicant.keySkills} />
+            <Fact label="Notable work" value={applicant.notableWork} />
+            <Fact label="Emails" value={applicant.emails?.join(", ") ?? null} />
           </Card>
+          {applicant.emailText ? (
+            <Card className="p-4">
+              <details>
+                <summary className="cursor-pointer font-semibold">Original email</summary>
+                <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-sans text-sm">{applicant.emailText}</pre>
+              </details>
+            </Card>
+          ) : null}
 
           {(application.requirementReasons ?? []).length ? (
             <Card className="p-4">

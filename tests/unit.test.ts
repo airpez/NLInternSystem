@@ -7,7 +7,8 @@ import {
   magicLinkRedirectTo,
   prepareMagicLink,
 } from "@/lib/access";
-import { dedupeApplicants, mapCsvRows, parseCsv, suggestField } from "@/lib/csv";
+import { parseAppliedDate, parseEmailList, parseHandScore, parseResumeAttached } from "@/lib/applicant-fields";
+import { dedupeApplicants, mapCsvRows, parseCsv, partitionImportRows, suggestField } from "@/lib/csv";
 import { emailDeliveryPlan, renderTemplate, ruleMatches, type EmailRuleMatch } from "@/lib/email";
 import { mapFieldMap, parseUsBased } from "@/lib/map-answers";
 import { evaluateRequirements } from "@/lib/scoring";
@@ -212,6 +213,50 @@ describe("webhook signature", () => {
         headers: headers(`v1,${signature}`, timestamp),
       }),
     ).toThrow(/tolerance/);
+  });
+});
+
+describe("pdf applicant fields", () => {
+  it("maps the PDF headers and keeps a blank score empty", () => {
+    expect(suggestField("score")).toBe("hand_score");
+    expect(suggestField("emails")).toBe("emails");
+    expect(suggestField("year_or_grad")).toBe("year_or_grad");
+    expect(parseHandScore("")).toEqual({ handScore: null, error: null });
+    expect(parseHandScore("4").handScore).toBe(4);
+    expect(parseHandScore("6").error).toMatch(/1 to 5/);
+    expect(parseHandScore("3.5").error).toMatch(/1 to 5/);
+    expect(parseResumeAttached("Opened").resumeAttached).toBe("opened");
+    expect(parseResumeAttached("maybe").error).toMatch(/yes, no, or opened/);
+    expect(parseAppliedDate("12/10/2024").appliedDate).toBe("2024-12-10");
+    expect(parseAppliedDate("2024-12-10").appliedDate).toBe("2024-12-10");
+    expect(parseAppliedDate("2/31/2024").error).toMatch(/not a real date/);
+    expect(parseEmailList("A@Example.com, a@example.com; b@example.com c@example.com")).toEqual([
+      "a@example.com",
+      "b@example.com",
+      "c@example.com",
+    ]);
+  });
+
+  it("reports a bad score as a row error and still reads a quoted multiline email", () => {
+    const table = parseCsv(
+      [
+        "score,name,emails,email_text",
+        '9,Sample Applicant,one@example.com,"Line one',
+        'Line two"',
+        "3,Other Person,two@example.com,Short note",
+      ].join("\n"),
+    );
+    const mapped = mapCsvRows({
+      headers: table.headers,
+      rows: table.rows,
+      mapping: { score: "hand_score", name: "name", emails: "emails", email_text: "email_text" },
+    });
+    const checked = partitionImportRows(mapped);
+    expect(checked.errors[0]).toMatch(/one@example.com: score must be an integer/);
+    expect(checked.valid).toHaveLength(1);
+    expect(checked.valid[0].emailText).toBe("Short note");
+    expect(mapped[0].emailText).toBe("Line one\nLine two");
+    expect(mapped[0].email).toBe("one@example.com");
   });
 });
 
