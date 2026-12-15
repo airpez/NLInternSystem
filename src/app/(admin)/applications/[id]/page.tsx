@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { addNoteAction, assignOwnerAction, changeStageAction } from "@/server/actions";
 import { getApplicationDetail, listActiveAdmins, listStages } from "@/server/queries";
-import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedLabel } from "@/lib/utils";
+import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
 
 export default function ApplicationPage({
   params,
@@ -69,8 +69,11 @@ async function ApplicationContent({
             <Fact label="Phone" value={applicant.phone} />
             <Fact label="School" value={applicant.school} />
             <Fact label="Graduation" value={applicant.gradDate} />
-            <Fact label="Location" value={locationLabel(applicant.city, applicant.state)} />
-            <Fact label="US-based" value={usBasedLabel(applicant.usBased)} />
+            <Fact label="Location" value={locationLabel(applicant.city, applicant.state, applicant.basedIn)} />
+            <div>
+              <p className="text-xs tracking-wide text-muted uppercase">US-based</p>
+              <UsBasedFact value={applicant.usBased} />
+            </div>
             <Fact label="Source" value={applicant.source.replaceAll("_", " ")} />
             <Fact label="Owner" value={ownerName} />
             <Fact label="Days in stage" value={String(detail.daysInStage)} />
@@ -232,6 +235,15 @@ async function ApplicationContent({
         </div>
       </div>
     </div>
+  );
+}
+
+function UsBasedFact({ value }: { value: boolean | null }) {
+  const badge = usBasedPresentation(value);
+  return (
+    <Badge className="mt-1" variant={badge.variant} aria-label={`US-based: ${badge.label}`}>
+      {badge.label}
+    </Badge>
   );
 }
 

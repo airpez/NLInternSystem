@@ -44,6 +44,7 @@ export type ApplicantTableRow = {
   school: string | null;
   city: string | null;
   state: string | null;
+  basedIn: string | null;
   usBased: boolean | null;
   stage: string;
   stageId: string;
@@ -72,6 +73,7 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
       school: applicants.school,
       city: applicants.city,
       state: applicants.state,
+      basedIn: applicants.basedIn,
       usBased: applicants.usBased,
       stage: stages.label,
       stageId: stages.id,

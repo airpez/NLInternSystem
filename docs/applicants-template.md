@@ -10,8 +10,8 @@
 | `phone` | existing `phone` |
 | `year_or_grad` | `year_or_grad` |
 | `major` | `major` |
-| `based_in` | `based_in` (free text) |
-| `us_based` | existing `us_based` flag. `yes` is US-based, `no` is non-US, `unknown` is unknown. A blank cell is filled from `based_in`: a US city, state, or "USA" becomes yes, another country becomes no, and anything unclear stays unknown. Non-US and unknown applicants stay in the list. |
+| `based_in` | `based_in`, and city/state when those are empty. The Applicants list shows that as Location. |
+| `us_based` | existing `us_based` flag. `yes` is US-based, `no` is non-US, `unknown` is unknown (null). A blank cell is filled from `based_in`. An explicit `unknown` clears a previously stored yes. Non-US and unknown applicants stay in the list. |
 | `key_skills` | `key_skills` |
 | `notable_work` | `notable_work` |
 | `resume_attached` | the original text, such as `Yes (opened)` or `No (offered to send)` |
@@ -21,6 +21,6 @@
 | `url_1`, `url_2`, `url_3` | those columns |
 | `email_text` | full original email body. Quote the cell if it contains commas or line breaks. |
 
-Rows with the same email collapse into one applicant. A row with no email is matched on `lower(trim(name))` plus `applied_date` (a missing date matches other missing dates). Re-importing the same file updates those people instead of creating duplicates. A row with no name is skipped.
+Re-import the same file after this change to fill Location and to correct any US-based value that was stored as yes. An explicit `unknown` clears that yes. Rows with the same email collapse into one applicant. A row with no email is matched on `lower(trim(name))` plus `applied_date` (a missing date matches other missing dates). Re-importing the same file updates those people instead of creating duplicates. A row with no name is skipped.
 
 Blank cells are left empty, except a blank `us_based` cell, which is derived from `based_in`. A score outside 1–5 is a row error and that row is not imported. CSV import does not send email and does not change an existing stage. If a matched rule would send mail to someone with no email, the send is skipped and logged.
