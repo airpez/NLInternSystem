@@ -20,14 +20,11 @@ export function StageTimeline({
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-3 overflow-x-auto pb-1" aria-hidden="true">
-        {timeline.steps.map((step, index) => (
-          <div key={step.key} className="flex items-start gap-3">
-            <DotView dot={step} />
-            {index < timeline.steps.length - 1 ? <span className="mt-2 h-px w-6 bg-border" /> : null}
-          </div>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-4" aria-hidden="true">
+        {timeline.steps.map((step) => (
+          <DotView key={step.key} dot={step} />
         ))}
-        <div className="flex gap-4 border-l border-border pl-3">
+        <div className="flex flex-wrap gap-4 border-l border-border pl-3">
           {timeline.branches.map((branch) => (
             <div key={branch.key} className="space-y-2">
               <DotView dot={branch} />
