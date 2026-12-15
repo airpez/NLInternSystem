@@ -9,7 +9,7 @@ import {
   type DocSource,
   type DocType,
 } from "@/lib/documents";
-import { extractResumeText } from "@/lib/resume";
+import { extractResumeOutcome } from "@/lib/resume";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function uploadDocumentObject(path: string, bytes: Buffer, contentType: string) {
@@ -56,10 +56,11 @@ export async function insertApplicantDocument(
   const id = randomUUID();
   const filePath = documentObjectPath(input.applicantId, id, input.filename);
   await uploadDocumentObject(filePath, input.bytes, input.mimeType);
-  const extracted =
+  const outcome =
     input.extractedText !== undefined
-      ? input.extractedText
-      : (await extractResumeText(input.filename, input.bytes)) || null;
+      ? { text: input.extractedText ?? "", failed: false }
+      : await extractResumeOutcome(input.filename, input.bytes);
+  const extractedText = outcome.text.trim() ? outcome.text.trim() : null;
   await tx.insert(applicantDocuments).values({
     id,
     applicantId: input.applicantId,
@@ -70,7 +71,13 @@ export async function insertApplicantDocument(
     docType: input.docType,
     source: input.source,
     uploadedBy: input.uploadedBy,
-    extractedText: extracted && extracted.trim() ? extracted.trim() : null,
+    extractedText,
   });
-  return { id, filePath, extractedText: extracted && extracted.trim() ? extracted.trim() : null };
+  return {
+    id,
+    filePath,
+    extractedText,
+    extraction: outcome.failed ? ("failed" as const) : ("ok" as const),
+    chars: outcome.text.trim().length,
+  };
 }

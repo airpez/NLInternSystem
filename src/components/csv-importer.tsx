@@ -146,13 +146,32 @@ export function CsvImporter({
           {state.duplicateEmails.length ? (
             <p className="mt-2 text-muted">Collapsed duplicate rows: {state.duplicateEmails.join(", ")}</p>
           ) : null}
-          {state.errors.length ? (
-            <ul className="mt-2 list-disc pl-5 text-warning">
-              {state.errors.map((error) => (
-                <li key={error}>{error}</li>
-              ))}
-            </ul>
-          ) : null}
+          <details className="mt-3" open>
+            <summary className="cursor-pointer font-medium">Import {state.debug.id}</summary>
+            <div className="mt-3 space-y-2 text-muted">
+              <p>
+                {state.debug.counts.created} created, {state.debug.counts.updated} updated, {state.debug.counts.skipped}{" "}
+                skipped, {state.debug.counts.error} errors. {state.debug.rowCount} rows in {state.debug.durationMs} ms.
+              </p>
+              {state.debug.ignoredHeaders.length ? (
+                <p>Ignored headers: {state.debug.ignoredHeaders.join(", ")}</p>
+              ) : null}
+              {state.debug.missingFields.length ? (
+                <p>Missing template fields: {state.debug.missingFields.join(", ")}</p>
+              ) : null}
+              {state.debug.errors.length ? (
+                <ul className="list-disc pl-5 text-warning">
+                  {state.debug.errors.map((error) => (
+                    <li key={`${error.row}-${error.field}-${error.reason}`}>
+                      Row {error.row}: {error.field} — {error.reason}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No row errors.</p>
+              )}
+            </div>
+          </details>
         </div>
       ) : null}
     </form>

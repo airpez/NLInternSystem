@@ -5,6 +5,7 @@ import {
   activities,
   admins,
   applicantDocuments,
+  importRuns,
   applicants,
   applications,
   emailRules,
@@ -251,4 +252,31 @@ export async function getApplicationDetail(id: string) {
     timeline,
     documents,
   };
+}
+
+export async function listImportRuns() {
+  try {
+    const runs = await getDb().select().from(importRuns).orderBy(desc(importRuns.startedAt)).limit(20);
+    return { available: true as const, runs };
+  } catch (error) {
+    if (isMissingImportRuns(error)) return { available: false as const, runs: [] };
+    throw error;
+  }
+}
+
+function isMissingImportRuns(error: unknown) {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current === "object" && current && "code" in current) parts.push(String(current.code));
+    if (current instanceof Error) {
+      parts.push(current.message);
+      current = current.cause;
+      continue;
+    }
+    parts.push(String(current));
+    break;
+  }
+  const text = parts.join(" ");
+  return text.includes("42P01") || (text.includes("import_runs") && text.includes("does not exist"));
 }

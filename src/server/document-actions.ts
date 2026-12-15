@@ -9,6 +9,7 @@ import { activities, applicantDocuments, applications } from "@/db/schema";
 import { docTypeLabel, validateApplicantUpload } from "@/lib/documents";
 import { requireAdmin } from "@/server/auth";
 import { insertApplicantDocument, removeDocumentObject } from "@/server/document-storage";
+import { createImportLog } from "@/server/import-log";
 
 export async function uploadDocumentAction(
   _previous: { error: string | null } | null,
@@ -22,13 +23,19 @@ export async function uploadDocumentAction(
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a file." };
 
   const bytes = Buffer.from(await file.arrayBuffer());
+  const log = createImportLog();
+  log.start({ adminEmail: admin.email, fileName: file.name, fileSize: file.size, rowCount: 1 });
   const checked = validateApplicantUpload({
     filename: file.name,
     declaredMime: file.type,
     bytes,
     docType,
   });
-  if (!checked.ok) return { error: checked.error };
+  if (!checked.ok) {
+    log.file({ fileName: file.name, size: file.size, upload: "rejected", extraction: "not-run" });
+    log.finish();
+    return { error: checked.error };
+  }
 
   const db = getDb();
   const [application] = await db
@@ -36,11 +43,15 @@ export async function uploadDocumentAction(
     .from(applications)
     .where(eq(applications.id, applicationId))
     .limit(1);
-  if (!application) return { error: "Application not found." };
+  if (!application) {
+    log.file({ fileName: checked.filename, size: bytes.byteLength, upload: "rejected", extraction: "not-run" });
+    log.finish();
+    return { error: "Application not found." };
+  }
 
   try {
-    await db.transaction(async (tx) => {
-      const saved = await insertApplicantDocument(tx, {
+    const saved = await db.transaction(async (tx) => {
+      const stored = await insertApplicantDocument(tx, {
         applicantId: application.applicantId,
         filename: checked.filename,
         mimeType: checked.mimeType,
@@ -55,15 +66,26 @@ export async function uploadDocumentAction(
         actor: "admin",
         type: "document",
         body: `Uploaded ${docTypeLabel(checked.docType).toLowerCase()} ${checked.filename}.`,
-        metadata: { documentId: saved.id },
+        metadata: { documentId: stored.id },
       });
       await tx.update(applications).set({ lastActivityAt: new Date() }).where(eq(applications.id, applicationId));
+      return stored;
+    });
+    log.file({
+      fileName: checked.filename,
+      size: bytes.byteLength,
+      upload: "ok",
+      extraction: saved.extraction,
+      chars: saved.chars,
     });
   } catch (error) {
     console.error("Document upload failed");
+    log.file({ fileName: checked.filename, size: bytes.byteLength, upload: "failed", extraction: "not-run" });
+    log.finish();
     return { error: error instanceof Error && !/eyJ|service_role/i.test(error.message) ? error.message : "The file could not be saved." };
   }
 
+  log.finish();
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath("/applicants");
   return { error: null };

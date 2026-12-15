@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { CsvImporter } from "@/components/csv-importer";
-import { listPositions } from "@/server/queries";
+import { listImportRuns, listPositions } from "@/server/queries";
 
 export default function ImportPage() {
   return (
@@ -12,7 +12,7 @@ export default function ImportPage() {
 }
 
 async function ImportContent() {
-  const positions = await listPositions();
+  const [positions, history] = await Promise.all([listPositions(), listImportRuns()]);
   return (
     <div className="space-y-5">
       <header>
@@ -28,6 +28,31 @@ async function ImportContent() {
           slug: position.slug,
         }))}
       />
+      <section className="space-y-2">
+        <h2 className="text-lg font-semibold">Recent imports</h2>
+        {history.available ? null : (
+          <p className="text-sm text-muted">Import history is unavailable until the import_runs SQL has been applied.</p>
+        )}
+        {history.available && history.runs.length === 0 ? <p className="text-sm text-muted">No imports recorded yet.</p> : null}
+        {history.runs.length ? (
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card text-sm">
+            {history.runs.map((run) => (
+              <li key={run.id} className="px-3 py-2">
+                <p className="font-medium">
+                  {run.fileName || "CSV"} · {run.id}
+                </p>
+                <p className="text-muted">
+                  {run.adminEmail || "unknown"} · {run.rowCount} rows · {formatCounts(run.counts)} · {run.startedAt.toISOString()}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
     </div>
   );
+}
+
+function formatCounts(counts: { created: number; updated: number; skipped: number; error: number }) {
+  return `${counts.created} created, ${counts.updated} updated, ${counts.skipped} skipped, ${counts.error} errors`;
 }
