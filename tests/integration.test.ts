@@ -232,6 +232,30 @@ describeDb("database", () => {
     await db.delete(emailTemplates).where(eq(emailTemplates.id, template.id));
   });
 
+  it("accepts one native form submission for a position and ignores the retry", async () => {
+    const [position] = await db.select().from(positions).where(eq(positions.slug, "software-factory-intern")).limit(1);
+    const submissionId = `native:vitest-${Date.now()}`;
+    const payload: FormbricksPayload = {
+      event: "responseFinished",
+      data: {
+        id: submissionId,
+        finished: true,
+        data: { name: "Native Ada", email: "vitest-native@example.com", us_based: "no" },
+        dataByQuestionCode: { name: "Native Ada", email: "vitest-native@example.com", us_based: "no" },
+      },
+    };
+    const fieldMap = { name: "name", email: "email", us_based: "us_based" };
+    const first = await processIntake(payload, undefined, { positionId: position!.id, fieldMap });
+    const second = await processIntake(payload, undefined, { positionId: position!.id, fieldMap });
+    expect(first.duplicate).toBe(false);
+    expect(second.duplicate).toBe(true);
+    expect(second.applicationId).toBe(first.applicationId);
+    const [person] = await db.select().from(applicants).where(eq(applicants.email, "vitest-native@example.com"));
+    expect(person?.name).toBe("Native Ada");
+    expect(person?.usBased).toBe(false);
+    expect(person?.source).toBe("form");
+  });
+
   it("accepts a Formbricks response once and ignores the retry", async () => {
     const responseId = `vitest-response-${Date.now()}`;
     const payload: FormbricksPayload = {

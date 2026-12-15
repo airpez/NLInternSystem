@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, LogOut, Settings, Upload, Users } from "lucide-react";
+import { Briefcase, LogOut, Settings, Users } from "lucide-react";
 
 import { signOutAction } from "@/server/actions";
 
 const links = [
   { href: "/applicants", label: "Applicants", icon: Users },
   { href: "/positions", label: "Positions", icon: Briefcase },
-  { href: "/import", label: "CSV import", icon: Upload },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

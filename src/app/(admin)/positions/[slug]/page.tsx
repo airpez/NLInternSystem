@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ApplicantsTable } from "@/components/applicants-table";
+import { FormBuilder } from "@/components/form-builder";
 import { FormbricksHelp } from "@/components/formbricks-help";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -11,6 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { trackLabel } from "@/lib/tracks";
 import { updatePositionFormAction } from "@/server/actions";
+import { getDb } from "@/db";
+import { formFields, forms } from "@/db/schema";
+import { asc, eq } from "drizzle-orm";
 import { getPositionBySlug, listApplications } from "@/server/queries";
 
 export default function PositionPage({
@@ -39,6 +43,11 @@ async function PositionContent({
   const position = await getPositionBySlug(slug);
   if (!position) notFound();
   const rows = await listApplications(slug);
+  const db = getDb();
+  const [form] = await db.select().from(forms).where(eq(forms.positionId, position.id)).limit(1);
+  const fields = form
+    ? await db.select().from(formFields).where(eq(formFields.formId, form.id)).orderBy(asc(formFields.sortOrder))
+    : [];
   const save = updatePositionFormAction.bind(null, position.id);
   return (
     <div className="space-y-6">
@@ -86,6 +95,16 @@ async function PositionContent({
           </label>
           <Button type="submit">Save</Button>
         </form>
+      </Card>
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Application form</h2>
+        <p className="text-sm text-muted">Publish a form for this position. Formbricks can still post to the intake webhook.</p>
+        <FormBuilder
+          positionId={position.id}
+          positionSlug={position.slug}
+          form={form ?? null}
+          fields={fields}
+        />
       </Card>
       <ApplicantsTable rows={rows} showPosition={false} />
     </div>

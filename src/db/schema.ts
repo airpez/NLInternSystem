@@ -68,6 +68,35 @@ export const positions = pgTable("positions", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const forms = pgTable("forms", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  positionId: uuid("position_id")
+    .notNull()
+    .references(() => positions.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  intro: text("intro"),
+  status: text("status").notNull().default("draft"),
+  publicSlug: text("public_slug").notNull().unique(),
+  createdBy: uuid("created_by").references(() => admins.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const formFields = pgTable("form_fields", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  formId: uuid("form_id")
+    .notNull()
+    .references(() => forms.id, { onDelete: "cascade" }),
+  sortOrder: integer("sort_order").notNull(),
+  key: text("key").notNull(),
+  label: text("label").notNull(),
+  helpText: text("help_text"),
+  fieldType: text("field_type").notNull(),
+  required: boolean("required").notNull().default(false),
+  options: jsonb("options").$type<string[] | null>(),
+  mapsTo: text("maps_to"),
+});
+
 export const applicants = pgTable(
   "applicants",
   {
@@ -246,6 +275,8 @@ export const schema = {
   stages,
   tracks,
   positions,
+  forms,
+  formFields,
   applicants,
   applicantDocuments,
   importRuns,

@@ -4,7 +4,7 @@ export const DOCUMENT_BUCKET = "applicant-documents";
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 export const DOC_TYPES = ["resume", "transcript", "cover_letter", "other"] as const;
-export const DOC_SOURCES = ["formbricks", "admin_upload", "email_import"] as const;
+export const DOC_SOURCES = ["formbricks", "admin_upload", "email_import", "form"] as const;
 
 export type DocType = (typeof DOC_TYPES)[number];
 export type DocSource = (typeof DOC_SOURCES)[number];

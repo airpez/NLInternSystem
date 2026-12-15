@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const OPEN_PATHS = [/^\/login$/, /^\/auth\//, /^\/api\/intake\//, /^\/api\/auth\/dev-login$/];
+const OPEN_PATHS = [/^\/login$/, /^\/auth\//, /^\/api\/intake\//, /^\/api\/auth\/dev-login$/, /^\/apply\//];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
