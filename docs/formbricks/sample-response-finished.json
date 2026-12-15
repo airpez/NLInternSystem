@@ -1,0 +1,48 @@
+{
+  "event": "responseFinished",
+  "webhookId": "webhook_sample",
+  "data": {
+    "id": "response_sample_001",
+    "surveyId": "replace-with-formbricks-survey-id-software",
+    "finished": true,
+    "createdAt": "2026-12-15T00:00:00.000Z",
+    "updatedAt": "2026-12-15T00:05:00.000Z",
+    "data": {
+      "q_name": "Sample Applicant",
+      "q_email": "sample.webhook@example.com",
+      "q_phone": "555-010-0099",
+      "q_school": "Sample University",
+      "q_grad_date": "2027-05-15",
+      "q_city_state": "Austin, TX",
+      "q_us_based": "Yes",
+      "q_start_date": "2026-06-01",
+      "q_hours": "30",
+      "q_skills": ["TypeScript", "SQL"],
+      "q_github": "https://github.com/sample-applicant",
+      "q_linkedin": "https://www.linkedin.com/in/sample-applicant",
+      "q_portfolio": "https://example.com/sample-applicant",
+      "q_resume": ["https://files.example.com/storage/sample-resume.pdf"],
+      "q_short_1": "I want to ship internal tools.",
+      "q_short_2": "I built a small applicant tracker.",
+      "position_slug": "software-factory-intern"
+    },
+    "dataByQuestionCode": {
+      "q_name": "Sample Applicant",
+      "q_email": "sample.webhook@example.com",
+      "q_phone": "555-010-0099",
+      "q_school": "Sample University",
+      "q_grad_date": "2027-05-15",
+      "q_city_state": "Austin, TX",
+      "q_us_based": "Yes",
+      "q_start_date": "2026-06-01",
+      "q_hours": "30",
+      "q_skills": ["TypeScript", "SQL"],
+      "q_github": "https://github.com/sample-applicant",
+      "q_linkedin": "https://www.linkedin.com/in/sample-applicant",
+      "q_portfolio": "https://example.com/sample-applicant",
+      "q_resume": ["https://files.example.com/storage/sample-resume.pdf"],
+      "q_short_1": "I want to ship internal tools.",
+      "q_short_2": "I built a small applicant tracker."
+    }
+  }
+}

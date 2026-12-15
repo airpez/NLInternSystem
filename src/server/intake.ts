@@ -1,0 +1,295 @@
+import { and, eq, sql } from "drizzle-orm";
+
+import type { DatabaseTransaction } from "@/db";
+import { getDb } from "@/db";
+import { activities, applicants, applications, positions, stages } from "@/db/schema";
+import { mapFieldMap, type MappedApplicant } from "@/lib/map-answers";
+import { downloadResume, extractResumeText, sanitizeFilename } from "@/lib/resume";
+import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export type FormbricksPayload = {
+  event?: string;
+  webhookId?: string;
+  data?: {
+    id?: string;
+    surveyId?: string;
+    finished?: boolean;
+    data?: Record<string, unknown>;
+    dataByQuestionCode?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
+};
+
+export type IntakeResult = {
+  ok: true;
+  duplicate: boolean;
+  applicationId: string;
+  applicantId: string;
+};
+
+type ResumeFile = { filename: string; bytes: Buffer; contentType: string };
+
+export type IntakeDeps = {
+  download: (url: string) => Promise<ResumeFile>;
+  upload: (path: string, bytes: Buffer, contentType: string) => Promise<void>;
+};
+
+const defaultDeps: IntakeDeps = {
+  download: downloadResume,
+  upload: async (path, bytes, contentType) => {
+    const supabase = createAdminClient();
+    const { error } = await supabase.storage.from("resumes").upload(path, bytes, {
+      contentType,
+      upsert: true,
+    });
+    if (error) throw new Error(error.message);
+  },
+};
+
+export async function processIntake(
+  payload: FormbricksPayload,
+  deps: IntakeDeps = defaultDeps,
+): Promise<IntakeResult> {
+  if (payload.event !== "responseFinished") {
+    throw new IntakeError(200, "Ignored event");
+  }
+  const responseId = payload.data?.id;
+  if (!responseId) throw new IntakeError(422, "Response id is missing");
+  const answers = payload.data?.data ?? {};
+  const byCode = payload.data?.dataByQuestionCode;
+
+  return getDb().transaction(async (tx) => {
+    const existing = await tx
+      .select({ id: applications.id, applicantId: applications.applicantId, resumePath: applicants.resumePath })
+      .from(applications)
+      .innerJoin(applicants, eq(applications.applicantId, applicants.id))
+      .where(eq(applications.formbricksResponseId, responseId))
+      .limit(1);
+
+    if (existing[0]) {
+      if (!existing[0].resumePath) {
+        const position = await findPositionForPayload(tx, payload, null);
+        if (position) {
+          const mapped = mapFieldMap({ fieldMap: position.fieldMap ?? {}, data: answers, dataByQuestionCode: byCode });
+          await copyResume(tx, deps, existing[0].applicantId, mapped);
+        }
+      }
+      return {
+        ok: true as const,
+        duplicate: true,
+        applicationId: existing[0].id,
+        applicantId: existing[0].applicantId,
+      };
+    }
+
+    const surveyId = payload.data?.surveyId ?? null;
+    const mappedPreview = mapFieldMap({ fieldMap: {}, data: answers, dataByQuestionCode: byCode });
+    const position = await findPositionForPayload(tx, payload, mappedPreview.positionSlug);
+    if (!position) {
+      throw new IntakeError(422, "No position matches this response");
+    }
+
+    const mapped = mapFieldMap({
+      fieldMap: position.fieldMap ?? {},
+      data: answers,
+      dataByQuestionCode: byCode,
+    });
+    if (!mapped.email) throw new IntakeError(422, "Response has no email");
+
+    const applicantId = await upsertApplicant(tx, mapped, "form");
+    const [savedApplicant] = await tx
+      .select({ usBased: applicants.usBased })
+      .from(applicants)
+      .where(eq(applicants.id, applicantId))
+      .limit(1);
+    const requirements = evaluateRequirements({
+      usBased: savedApplicant?.usBased ?? null,
+      config: position.scoringConfig,
+    });
+    const stageId = await newStageId(tx);
+
+    const alreadyApplied = await tx
+      .select({ id: applications.id })
+      .from(applications)
+      .where(and(eq(applications.applicantId, applicantId), eq(applications.positionId, position.id)))
+      .limit(1);
+
+    if (alreadyApplied[0]) {
+      await tx.insert(activities).values({
+        applicationId: alreadyApplied[0].id,
+        actor: "system",
+        type: "note",
+        body: "Another Formbricks response arrived for this application. The original application was kept.",
+        metadata: { responseId },
+      });
+      return {
+        ok: true as const,
+        duplicate: true,
+        applicationId: alreadyApplied[0].id,
+        applicantId,
+      };
+    }
+
+    let applicationId: string;
+    await tx.execute(sql`savepoint application_insert`);
+    try {
+      const [created] = await tx
+        .insert(applications)
+        .values({
+          applicantId,
+          positionId: position.id,
+          formbricksResponseId: responseId,
+          answers: mapped.answers,
+          rawResponse: payload,
+          stageId,
+          meetsRequirements: requirements.meets,
+          requirementReasons: requirements.reasons,
+        })
+        .returning({ id: applications.id });
+      applicationId = created.id;
+      await tx.execute(sql`release savepoint application_insert`);
+    } catch (error) {
+      await tx.execute(sql`rollback to savepoint application_insert`);
+      const again = await tx
+        .select({ id: applications.id, applicantId: applications.applicantId })
+        .from(applications)
+        .where(eq(applications.formbricksResponseId, responseId))
+        .limit(1);
+      if (again[0]) {
+        return {
+          ok: true as const,
+          duplicate: true,
+          applicationId: again[0].id,
+          applicantId: again[0].applicantId,
+        };
+      }
+      throw error;
+    }
+
+    await tx.insert(activities).values({
+      applicationId,
+      actor: "system",
+      type: "note",
+      body: "Application received from Formbricks.",
+      metadata: { responseId, surveyId },
+    });
+
+    await copyResume(tx, deps, applicantId, mapped);
+    return { ok: true, duplicate: false, applicationId, applicantId };
+  });
+}
+
+async function findPositionForPayload(
+  tx: DatabaseTransaction,
+  payload: FormbricksPayload,
+  slugHint: string | null,
+) {
+  const answers = payload.data?.data ?? {};
+  const byCode = payload.data?.dataByQuestionCode;
+  const hidden = typeof answers.position_slug === "string" ? answers.position_slug : null;
+  const slug = slugHint || hidden || (typeof byCode?.position_slug === "string" ? byCode.position_slug : null);
+  if (slug) {
+    const [bySlug] = await tx.select().from(positions).where(eq(positions.slug, slug)).limit(1);
+    if (bySlug) return bySlug;
+  }
+  const surveyId = payload.data?.surveyId;
+  if (surveyId) {
+    const [byForm] = await tx
+      .select()
+      .from(positions)
+      .where(eq(positions.formbricksFormId, surveyId))
+      .limit(1);
+    if (byForm) return byForm;
+  }
+  return null;
+}
+
+export async function upsertApplicant(
+  tx: DatabaseTransaction,
+  mapped: MappedApplicant,
+  source: "form" | "csv_import" | "email",
+) {
+  const email = mapped.email!.toLowerCase();
+  const [existing] = await tx.select().from(applicants).where(eq(applicants.email, email)).limit(1);
+  if (!existing) {
+    const [created] = await tx
+      .insert(applicants)
+      .values({
+        name: mapped.name?.trim() || "Unknown applicant",
+        email,
+        phone: mapped.phone,
+        school: mapped.school,
+        gradDate: mapped.gradDate,
+        city: mapped.city,
+        state: mapped.state,
+        usBased: mapped.usBased,
+        source,
+        githubUrl: mapped.githubUrl,
+        linkedinUrl: mapped.linkedinUrl,
+        portfolioUrl: mapped.portfolioUrl,
+      })
+      .returning({ id: applicants.id });
+    return created.id;
+  }
+
+  await tx
+    .update(applicants)
+    .set({
+      name: mapped.name?.trim() || existing.name,
+      phone: mapped.phone ?? existing.phone,
+      school: mapped.school ?? existing.school,
+      gradDate: mapped.gradDate ?? existing.gradDate,
+      city: mapped.city ?? existing.city,
+      state: mapped.state ?? existing.state,
+      usBased: mapped.usBased === null ? existing.usBased : mapped.usBased,
+      githubUrl: mapped.githubUrl ?? existing.githubUrl,
+      linkedinUrl: mapped.linkedinUrl ?? existing.linkedinUrl,
+      portfolioUrl: mapped.portfolioUrl ?? existing.portfolioUrl,
+    })
+    .where(eq(applicants.id, existing.id));
+  return existing.id;
+}
+
+async function newStageId(tx: DatabaseTransaction) {
+  const [stage] = await tx.select({ id: stages.id }).from(stages).where(eq(stages.key, "new")).limit(1);
+  if (!stage) throw new IntakeError(500, "The New stage is missing");
+  return stage.id;
+}
+
+async function copyResume(
+  tx: DatabaseTransaction,
+  deps: IntakeDeps,
+  applicantId: string,
+  mapped: MappedApplicant,
+) {
+  const url = mapped.resumeUrls[0];
+  if (!url) return;
+  try {
+    const file = await deps.download(url);
+    const filename = sanitizeFilename(file.filename);
+    const path = `applicants/${applicantId}/${filename}`;
+    await deps.upload(path, file.bytes, file.contentType);
+    const text = await extractResumeText(filename, file.bytes);
+    await tx
+      .update(applicants)
+      .set({ resumePath: path, resumeFilename: filename, resumeText: text || null })
+      .where(eq(applicants.id, applicantId));
+  } catch (error) {
+    console.error("Resume copy failed", error);
+  }
+}
+
+export class IntakeError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function asScoringConfig(value: unknown): ScoringConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as ScoringConfig;
+}

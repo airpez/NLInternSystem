@@ -1,0 +1,276 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { flexRender } from "@tanstack/react-table";
+import {
+  getCoreRowModel,
+  getFilteredRowModel,
+  useLegacyTable,
+  type LegacyColumnDef,
+  type LegacyRow,
+} from "@tanstack/react-table/legacy";
+import type { ColumnFiltersState, SortingState } from "@tanstack/table-core";
+
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import type { ApplicantTableRow } from "@/server/queries";
+import { formatWhen, locationLabel, scoreLabel, usBasedLabel } from "@/lib/utils";
+
+type TableRow = ApplicantTableRow & {
+  location: string;
+  usLabel: string;
+  ownerFilter: string;
+  meetsLabel: string;
+};
+
+export function ApplicantsTable({
+  rows,
+  showPosition,
+}: {
+  rows: ApplicantTableRow[];
+  showPosition: boolean;
+}) {
+  const data = useMemo<TableRow[]>(
+    () =>
+      rows.map((row) => ({
+        ...row,
+        location: locationLabel(row.city, row.state),
+        usLabel: usBasedLabel(row.usBased),
+        ownerFilter: row.owner ?? "Unassigned",
+        meetsLabel: row.meetsRequirements ? "Meets requirements" : "Doesn't meet requirements",
+      })),
+    [rows],
+  );
+  const [sorting, setSorting] = useState<SortingState>([{ id: "lastActivityAt", desc: true }]);
+  const [globalFilter, setGlobalFilter] = useState("");
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+
+  const columns = useMemo<LegacyColumnDef<TableRow>[]>(() => {
+    const base: LegacyColumnDef<TableRow>[] = [
+      {
+        accessorKey: "name",
+        header: "Name",
+        cell: ({ row }) => (
+          <div>
+            <Link className="font-medium underline-offset-2 hover:underline" href={`/applications/${row.original.applicationId}`}>
+              {row.original.name}
+            </Link>
+            <p className="text-xs text-muted">{row.original.email}</p>
+            {row.original.meetsRequirements ? null : (
+              <Badge className="mt-1" title={row.original.reasons.join("; ")} variant="warning">
+                Doesn&apos;t meet requirements
+              </Badge>
+            )}
+          </div>
+        ),
+      },
+      { accessorKey: "school", header: "School", cell: ({ getValue }) => getValue<string | null>() || "—" },
+      { accessorKey: "location", header: "Location" },
+      { accessorKey: "usLabel", header: "US-based", filterFn: exactFilter },
+      { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
+      { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },
+      { accessorKey: "autoScore", header: "Auto score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
+      { accessorKey: "reviewerScore", header: "Reviewer score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
+      { accessorKey: "totalScore", header: "Total", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
+      {
+        accessorKey: "lastActivityAt",
+        header: "Last activity",
+        cell: ({ getValue }) => formatWhen(getValue<string>()),
+      },
+      { accessorKey: "daysInStage", header: "Days in stage" },
+      { accessorKey: "meetsLabel", header: "Requirements", filterFn: exactFilter },
+    ];
+    if (showPosition) {
+      base.splice(1, 0, {
+        accessorKey: "positionTitle",
+        header: "Position",
+        cell: ({ row }) => (
+          <Link className="hover:underline" href={`/positions/${row.original.positionSlug}`}>
+            {row.original.positionTitle}
+          </Link>
+        ),
+      });
+    }
+    return base;
+  }, [showPosition]);
+
+  const table = useLegacyTable({
+    data,
+    columns,
+    state: { sorting, globalFilter, columnFilters },
+    onSortingChange: setSorting,
+    onGlobalFilterChange: setGlobalFilter,
+    onColumnFiltersChange: setColumnFilters,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    globalFilterFn: (row, _columnId, filterValue) => {
+      const haystack = [row.original.name, row.original.email, row.original.school, row.original.location]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(String(filterValue).toLowerCase());
+    },
+    manualSorting: true,
+  });
+
+  const visibleRows = sortWithRequirementsLast(table.getFilteredRowModel().rows, sorting);
+  const stages = unique(data.map((row) => row.stage));
+  const owners = unique(data.map((row) => row.ownerFilter));
+
+  function setFilter(id: string, value: string) {
+    setColumnFilters((current) => {
+      const next = current.filter((filter) => filter.id !== id);
+      if (value) next.push({ id, value });
+      return next;
+    });
+  }
+
+  function filterValue(id: string) {
+    const found = columnFilters.find((filter) => filter.id === id);
+    return typeof found?.value === "string" ? found.value : "";
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-2 md:grid-cols-5">
+        <Input
+          aria-label="Search applicants"
+          placeholder="Search name, email, or school"
+          value={globalFilter}
+          onChange={(event) => setGlobalFilter(event.target.value)}
+        />
+        <Select label="Stage" value={filterValue("stage")} onChange={(value) => setFilter("stage", value)} options={stages} />
+        <Select label="Owner" value={filterValue("ownerFilter")} onChange={(value) => setFilter("ownerFilter", value)} options={owners} />
+        <Select label="US-based" value={filterValue("usLabel")} onChange={(value) => setFilter("usLabel", value)} options={["Yes", "No", "Unknown"]} />
+        <Select
+          label="Requirements"
+          value={filterValue("meetsLabel")}
+          onChange={(value) => setFilter("meetsLabel", value)}
+          options={["Meets requirements", "Doesn't meet requirements"]}
+        />
+      </div>
+      <p className="text-sm text-muted">
+        {visibleRows.length} shown. Applicants who don&apos;t meet requirements stay at the bottom and are never hidden.
+      </p>
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
+        <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
+          <thead className="bg-[#f7f3ea] text-xs tracking-wide text-muted uppercase">
+            {table.getHeaderGroups().map((group) => (
+              <tr key={group.id}>
+                {group.headers
+                  .filter((header) => header.column.id !== "meetsLabel")
+                  .map((header) => {
+                    const sorted = sorting.find((item) => item.id === header.column.id);
+                    return (
+                      <th key={header.id} className="px-3 py-2 font-medium">
+                        <button
+                          className="inline-flex items-center gap-1"
+                          type="button"
+                          onClick={() =>
+                            setSorting((current) => {
+                              const existing = current.find((item) => item.id === header.column.id);
+                              return [{ id: header.column.id, desc: existing ? !existing.desc : false }];
+                            })
+                          }
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          <span aria-hidden>{sorted ? (sorted.desc ? "↓" : "↑") : ""}</span>
+                        </button>
+                      </th>
+                    );
+                  })}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {visibleRows.length === 0 ? (
+              <tr>
+                <td className="px-3 py-8 text-muted" colSpan={showPosition ? 12 : 11}>
+                  No applicants match these filters.
+                </td>
+              </tr>
+            ) : (
+              visibleRows.map((row) => (
+                <tr
+                  key={row.id}
+                  className={`border-t border-border ${row.original.meetsRequirements ? "" : "bg-[#fbf6ee]"}`}
+                >
+                  {row
+                    .getVisibleCells()
+                    .filter((cell) => cell.column.id !== "meetsLabel")
+                    .map((cell) => (
+                      <td key={cell.id} className="px-3 py-3 align-top">
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function exactFilter(row: LegacyRow<TableRow>, columnId: string, value: unknown) {
+  return String(row.getValue(columnId) ?? "") === String(value ?? "");
+}
+
+function sortWithRequirementsLast(rows: LegacyRow<TableRow>[], sorting: SortingState) {
+  const sorted = [...rows].sort((a, b) => {
+    if (a.original.meetsRequirements !== b.original.meetsRequirements) {
+      return a.original.meetsRequirements ? -1 : 1;
+    }
+    for (const sort of sorting) {
+      const compared = compareValues(a.getValue(sort.id), b.getValue(sort.id));
+      if (compared !== 0) return sort.desc ? -compared : compared;
+    }
+    return 0;
+  });
+  return sorted;
+}
+
+function compareValues(a: unknown, b: unknown) {
+  if (a == null && b == null) return 0;
+  if (a == null || a === "") return 1;
+  if (b == null || b === "") return -1;
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  const aNumber = typeof a === "string" && a !== "" && !Number.isNaN(Number(a)) ? Number(a) : null;
+  const bNumber = typeof b === "string" && b !== "" && !Number.isNaN(Number(b)) ? Number(b) : null;
+  if (aNumber !== null && bNumber !== null) return aNumber - bNumber;
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+}
+
+function unique(values: string[]) {
+  return [...new Set(values)].sort((a, b) => a.localeCompare(b));
+}
+
+function Select({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: string[];
+}) {
+  return (
+    <select
+      aria-label={label}
+      className="h-9 rounded-md border border-border bg-white px-3 text-sm"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="">{label}</option>
+      {options.map((option) => (
+        <option key={option} value={option}>
+          {option}
+        </option>
+      ))}
+    </select>
+  );
+}

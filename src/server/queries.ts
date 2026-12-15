@@ -1,0 +1,164 @@
+import { asc, desc, eq, sql } from "drizzle-orm";
+
+import { getDb } from "@/db";
+import { activities, admins, applicants, applications, positions, stages } from "@/db/schema";
+import { normalizeEmail } from "@/lib/access";
+
+export async function findAdminByEmail(email: string) {
+  const [admin] = await getDb()
+    .select()
+    .from(admins)
+    .where(eq(admins.email, normalizeEmail(email)))
+    .limit(1);
+  return admin ?? null;
+}
+
+export async function listStages() {
+  return getDb().select().from(stages).orderBy(asc(stages.sortOrder));
+}
+
+export async function listActiveAdmins() {
+  return getDb().select().from(admins).where(eq(admins.active, true)).orderBy(asc(admins.name));
+}
+
+export async function listAllAdmins() {
+  return getDb().select().from(admins).orderBy(asc(admins.name));
+}
+
+export type ApplicantTableRow = {
+  applicationId: string;
+  name: string;
+  email: string;
+  school: string | null;
+  city: string | null;
+  state: string | null;
+  usBased: boolean | null;
+  stage: string;
+  stageId: string;
+  owner: string | null;
+  ownerId: string | null;
+  autoScore: string | null;
+  reviewerScore: string | null;
+  totalScore: string | null;
+  lastActivityAt: string;
+  daysInStage: number;
+  meetsRequirements: boolean;
+  reasons: string[];
+  positionTitle: string;
+  positionSlug: string;
+  positionId: string;
+};
+
+export async function listApplications(positionSlug?: string): Promise<ApplicantTableRow[]> {
+  const db = getDb();
+  const filters = positionSlug ? eq(positions.slug, positionSlug) : undefined;
+  const rows = await db
+    .select({
+      applicationId: applications.id,
+      name: applicants.name,
+      email: applicants.email,
+      school: applicants.school,
+      city: applicants.city,
+      state: applicants.state,
+      usBased: applicants.usBased,
+      stage: stages.label,
+      stageId: stages.id,
+      owner: admins.name,
+      ownerId: applications.ownerAdminId,
+      autoScore: applications.autoScore,
+      reviewerScore: applications.reviewerScore,
+      totalScore: applications.totalScore,
+      lastActivityAt: applications.lastActivityAt,
+      daysInStage: sql<number>`floor(extract(epoch from (now() - ${applications.stageEnteredAt})) / 86400)::int`,
+      meetsRequirements: applications.meetsRequirements,
+      reasons: applications.requirementReasons,
+      positionTitle: positions.title,
+      positionSlug: positions.slug,
+      positionId: positions.id,
+    })
+    .from(applications)
+    .innerJoin(applicants, eq(applications.applicantId, applicants.id))
+    .innerJoin(positions, eq(applications.positionId, positions.id))
+    .innerJoin(stages, eq(applications.stageId, stages.id))
+    .leftJoin(admins, eq(applications.ownerAdminId, admins.id))
+    .where(filters)
+    .orderBy(desc(applications.meetsRequirements), desc(applications.lastActivityAt));
+
+  return rows.map((row) => ({
+    ...row,
+    lastActivityAt: row.lastActivityAt.toISOString(),
+    daysInStage: Math.max(0, Number(row.daysInStage) || 0),
+    reasons: row.reasons ?? [],
+  }));
+}
+
+export async function getPositionBySlug(slug: string) {
+  const [position] = await getDb().select().from(positions).where(eq(positions.slug, slug)).limit(1);
+  return position ?? null;
+}
+
+export async function listPositions() {
+  const db = getDb();
+  const positionRows = await db.select().from(positions).orderBy(asc(positions.title));
+  const counts = await db
+    .select({
+      positionId: applications.positionId,
+    })
+    .from(applications);
+  const totals = new Map<string, number>();
+  for (const row of counts) {
+    totals.set(row.positionId, (totals.get(row.positionId) ?? 0) + 1);
+  }
+  return positionRows.map((position) => ({
+    ...position,
+    applicantCount: totals.get(position.id) ?? 0,
+  }));
+}
+
+export async function getApplicationDetail(id: string) {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      application: applications,
+      applicant: applicants,
+      position: positions,
+      stage: stages,
+      ownerName: admins.name,
+    })
+    .from(applications)
+    .innerJoin(applicants, eq(applications.applicantId, applicants.id))
+    .innerJoin(positions, eq(applications.positionId, positions.id))
+    .innerJoin(stages, eq(applications.stageId, stages.id))
+    .leftJoin(admins, eq(applications.ownerAdminId, admins.id))
+    .where(eq(applications.id, id))
+    .limit(1);
+  if (!row) return null;
+
+  const timeline = await db
+    .select({
+      id: activities.id,
+      type: activities.type,
+      actor: activities.actor,
+      body: activities.body,
+      createdAt: activities.createdAt,
+      adminName: admins.name,
+    })
+    .from(activities)
+    .leftJoin(admins, eq(activities.adminId, admins.id))
+    .where(eq(activities.applicationId, id))
+    .orderBy(desc(activities.createdAt));
+
+  const [days] = await db
+    .select({
+      daysInStage: sql<number>`floor(extract(epoch from (now() - ${applications.stageEnteredAt})) / 86400)::int`,
+    })
+    .from(applications)
+    .where(eq(applications.id, id))
+    .limit(1);
+
+  return {
+    ...row,
+    daysInStage: Math.max(0, Number(days?.daysInStage) || 0),
+    timeline,
+  };
+}
