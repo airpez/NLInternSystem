@@ -22,7 +22,7 @@ Copy `.env.example` to `.env.local`. For local Supabase, set:
 - `ALLOW_DEV_LOGIN=true`
 - `FORMBRICKS_WEBHOOK_SECRET` to any `whsec_…` value you use while signing test payloads
 
-`supabase db reset` applies `supabase/migrations` and then `supabase/seed.sql`. The seed is fake: four `sample.*@nextlayer.us` admins, two open positions, and eight sample applicants. Sign in locally as `sample.one@nextlayer.us` (through `sample.four@nextlayer.us`). That form appears only when the Supabase URL is localhost.
+`supabase db reset` applies `supabase/migrations` and then `supabase/seed.sql`. The seed is fake: four `sample.*@nextlayer.us` admins, two open positions, and eight sample applicants. Sign in locally as `sample.one@nextlayer.us` (through `sample.four@nextlayer.us`). That form appears only when the Supabase URL is localhost. Magic-link messages from local Supabase show up in Inbucket at http://127.0.0.1:54324.
 
 ```bash
 npm run dev
@@ -41,7 +41,7 @@ The Supabase project is `ydmslwqghbquqrmsigye` (`https://ydmslwqghbquqrmsigye.su
 
 2. **Copy the API keys and database URL.** In the [project dashboard](https://supabase.com/dashboard/project/ydmslwqghbquqrmsigye/settings/api), copy the project URL (it is `https://ydmslwqghbquqrmsigye.supabase.co`), the anon key, and the service role key. In Database → Connection string, copy the session pooler URI. Put them in `.env.local` and in Vercel as `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `DATABASE_URL`. Leave the values out of git.
 
-3. **Turn on Google sign-in.** In Google Cloud Console, create an OAuth client (Web application). Authorized redirect URI: `https://ydmslwqghbquqrmsigye.supabase.co/auth/v1/callback`. In Supabase, Authentication → Providers → Google: enable it and paste the client id and secret. Authentication → URL configuration: set the site URL to the Vercel origin, and add these redirect URLs: `https://<your-vercel-domain>/auth/callback` and `http://localhost:3000/auth/callback`. The Google block in `supabase/config.toml` is for local `supabase start` only. The GitHub integration does not push Auth settings to production.
+3. **Sign-in.** The Email provider is already on in Supabase. Authentication → URL Configuration: set the site URL to the Vercel origin, and add these redirect URLs: `http://localhost:3000/auth/callback` and `https://<your-vercel-domain>/auth/callback`. Magic links and Google both return there with a PKCE `code`, which `/auth/callback` exchanges. Open the link in the same browser that requested it. The built-in mailer has a low hourly send limit; custom SMTP (Authentication → Emails → SMTP) raises it. Google is separate: in Google Cloud Console, create an OAuth client (Web application) with authorized redirect URI `https://ydmslwqghbquqrmsigye.supabase.co/auth/v1/callback`, then enable the Google provider in Supabase and paste the client id and secret. The Google block in `supabase/config.toml` is for local `supabase start` only. The GitHub integration does not push Auth settings to production.
 
 4. **Seed the admin allowlist.** After the migration is on production, run this in the SQL editor. Use the real Google addresses. The in-app Admins page can add more people only after the first admin exists, because signing in requires a row here. Every admin has full access. There are no other roles.
 
@@ -66,7 +66,7 @@ The private `resumes` bucket is declared in `supabase/config.toml` (the integrat
 ## Assumptions
 
 - Project `ydmslwqghbquqrmsigye` was empty, so these tables, the `is_allowlisted_admin()` function, and the storage policies are created in the default `public` schema and `storage`. The migrations do not alter `auth` or drop existing objects.
-- The Next.js server uses `DATABASE_URL` (the database owner, which bypasses RLS) only after it has checked the Google session against `@nextlayer.us` and `admins`. Row Level Security is what protects the Data API: `anon` has no grants, and `authenticated` can read or write only when the JWT email is an active allowlisted admin. There is no public insert policy. Intake is the signed webhook, not the Data API.
+- The Next.js server uses `DATABASE_URL` (the database owner, which bypasses RLS) only after it has checked the signed-in email against `@nextlayer.us` and `admins`. Row Level Security is what protects the Data API: `anon` has no grants, and `authenticated` can read or write only when the JWT email is an active allowlisted admin. There is no public insert policy. Intake is the signed webhook, not the Data API.
 - An empty `scoring_config` means “flag applicants who are not confirmed US-based.” The badge says “Doesn't meet requirements,” those rows sort to the bottom, and nothing is deleted or hidden. The scoring settings screen is not in this version.
 - `npm run build` does not deploy the app. Do not publish from this repo until the keys and Google provider above are in place.
 
