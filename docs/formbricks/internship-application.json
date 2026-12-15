@@ -1,0 +1,51 @@
+{
+  "name": "Next Layer internship application",
+  "type": "link",
+  "notes": "Build this in the Formbricks editor. Stable keys below are the field_map keys. Set each question's question code to the id (q_name, q_email, and so on). Hidden fields are not question codes: create a hidden field whose id is position_slug. The intake route reads an answer from data[questionId] and, if that key is missing, from dataByQuestionCode[questionCode].",
+  "hiddenFields": [
+    {
+      "id": "position_slug",
+      "mapsTo": "position_slug",
+      "example": "software-factory-intern"
+    }
+  ],
+  "questions": [
+    { "id": "q_name", "type": "openText", "required": true, "label": "Full name", "mapsTo": "name" },
+    { "id": "q_email", "type": "openText", "inputType": "email", "required": true, "label": "Email", "mapsTo": "email" },
+    { "id": "q_phone", "type": "openText", "inputType": "phone", "required": false, "label": "Phone", "mapsTo": "phone" },
+    { "id": "q_school", "type": "openText", "required": true, "label": "School", "mapsTo": "school" },
+    { "id": "q_grad_date", "type": "date", "required": true, "label": "Graduation date", "mapsTo": "grad_date" },
+    { "id": "q_city_state", "type": "openText", "required": true, "label": "City and state", "mapsTo": "city_state" },
+    {
+      "id": "q_us_based",
+      "type": "multipleChoiceSingle",
+      "required": true,
+      "label": "Are you based in the US?",
+      "choices": ["Yes", "No"],
+      "mapsTo": "us_based"
+    },
+    { "id": "q_start_date", "type": "date", "required": true, "label": "Available start date", "mapsTo": "available_start_date" },
+    { "id": "q_hours", "type": "openText", "inputType": "number", "required": true, "label": "Hours per week", "mapsTo": "hours_per_week" },
+    {
+      "id": "q_skills",
+      "type": "multipleChoiceMulti",
+      "required": false,
+      "label": "Skills",
+      "choices": ["TypeScript", "Python", "SQL", "Product", "Research"],
+      "mapsTo": "skills"
+    },
+    { "id": "q_github", "type": "openText", "inputType": "url", "required": false, "label": "GitHub URL", "mapsTo": "github_url" },
+    { "id": "q_linkedin", "type": "openText", "inputType": "url", "required": false, "label": "LinkedIn URL", "mapsTo": "linkedin_url" },
+    { "id": "q_portfolio", "type": "openText", "inputType": "url", "required": false, "label": "Portfolio URL", "mapsTo": "portfolio_url" },
+    {
+      "id": "q_resume",
+      "type": "fileUpload",
+      "required": true,
+      "label": "Resume (PDF or DOCX)",
+      "allowedExtensions": ["pdf", "docx", "doc"],
+      "mapsTo": "resume"
+    },
+    { "id": "q_short_1", "type": "openText", "required": true, "label": "Why this internship?", "mapsTo": "short_answer_1" },
+    { "id": "q_short_2", "type": "openText", "required": true, "label": "Tell us about a project you shipped.", "mapsTo": "short_answer_2" }
+  ]
+}

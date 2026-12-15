@@ -1,0 +1,182 @@
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import type { ScoringConfig } from "@/lib/scoring";
+
+/**
+ * Query mirror of supabase/migrations. Deploys use those SQL files, not Drizzle Kit.
+ */
+
+export const admins = pgTable("admins", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const stages = pgTable("stages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  key: text("key").notNull().unique(),
+  label: text("label").notNull(),
+  sortOrder: integer("sort_order").notNull().unique(),
+  staleAfterDays: integer("stale_after_days"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const positions = pgTable("positions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  track: text("track").notNull(),
+  description: text("description").notNull().default(""),
+  locationNote: text("location_note"),
+  startDate: date("start_date"),
+  length: text("length"),
+  status: text("status").notNull().default("draft"),
+  formbricksFormId: text("formbricks_form_id"),
+  publicUrl: text("public_url"),
+  fieldMap: jsonb("field_map").$type<Record<string, string>>().notNull().default({}),
+  scoringConfig: jsonb("scoring_config").$type<ScoringConfig>().notNull().default({}),
+  createdBy: uuid("created_by").references(() => admins.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const applicants = pgTable(
+  "applicants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    phone: text("phone"),
+    school: text("school"),
+    gradDate: text("grad_date"),
+    city: text("city"),
+    state: text("state"),
+    usBased: boolean("us_based"),
+    source: text("source").notNull(),
+    resumePath: text("resume_path"),
+    resumeFilename: text("resume_filename"),
+    resumeText: text("resume_text"),
+    githubUrl: text("github_url"),
+    linkedinUrl: text("linkedin_url"),
+    portfolioUrl: text("portfolio_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("applicants_name_idx").on(table.name)],
+);
+
+export const applications = pgTable(
+  "applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicantId: uuid("applicant_id")
+      .notNull()
+      .references(() => applicants.id, { onDelete: "cascade" }),
+    positionId: uuid("position_id")
+      .notNull()
+      .references(() => positions.id, { onDelete: "cascade" }),
+    formbricksResponseId: text("formbricks_response_id").unique(),
+    answers: jsonb("answers").$type<Record<string, unknown>>().notNull().default({}),
+    rawResponse: jsonb("raw_response"),
+    stageId: uuid("stage_id")
+      .notNull()
+      .references(() => stages.id),
+    ownerAdminId: uuid("owner_admin_id").references(() => admins.id, { onDelete: "set null" }),
+    autoScore: numeric("auto_score"),
+    reviewerScore: numeric("reviewer_score"),
+    totalScore: numeric("total_score"),
+    scoreBreakdown: jsonb("score_breakdown").notNull().default([]),
+    meetsRequirements: boolean("meets_requirements").notNull().default(true),
+    requirementReasons: jsonb("requirement_reasons").$type<string[]>().notNull().default([]),
+    stageEnteredAt: timestamp("stage_entered_at", { withTimezone: true }).notNull().defaultNow(),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("applications_applicant_position_unique").on(table.applicantId, table.positionId),
+    index("applications_position_id_idx").on(table.positionId),
+    index("applications_stage_id_idx").on(table.stageId),
+    index("applications_owner_admin_id_idx").on(table.ownerAdminId),
+    index("applications_last_activity_at_idx").on(table.lastActivityAt),
+    index("applications_meets_requirements_idx").on(table.meetsRequirements),
+  ],
+);
+
+export const scorecards = pgTable("scorecards", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  applicationId: uuid("application_id")
+    .notNull()
+    .references(() => applications.id, { onDelete: "cascade" }),
+  adminId: uuid("admin_id").references(() => admins.id, { onDelete: "set null" }),
+  stageId: uuid("stage_id").references(() => stages.id, { onDelete: "set null" }),
+  scores: jsonb("scores").$type<Record<string, unknown>>().notNull().default({}),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const activities = pgTable(
+  "activities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
+    adminId: uuid("admin_id").references(() => admins.id, { onDelete: "set null" }),
+    actor: text("actor").notNull().default("system"),
+    type: text("type").notNull(),
+    body: text("body").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("activities_application_id_idx").on(table.applicationId, table.createdAt)],
+);
+
+export const emailTemplates = pgTable("email_templates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  key: text("key").notNull().unique(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  active: boolean("active").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const emailLogs = pgTable("email_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
+  adminId: uuid("admin_id").references(() => admins.id, { onDelete: "set null" }),
+  templateKey: text("template_key").notNull(),
+  toAddress: text("to_address").notNull(),
+  status: text("status").notNull(),
+  error: text("error"),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const schema = {
+  admins,
+  stages,
+  positions,
+  applicants,
+  applications,
+  scorecards,
+  activities,
+  emailTemplates,
+  emailLogs,
+};
