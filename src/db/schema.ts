@@ -101,6 +101,8 @@ export const applicants = pgTable(
     url2: text("url_2"),
     url3: text("url_3"),
     emailText: text("email_text"),
+    nextStep: text("next_step"),
+    nextStepDue: date("next_step_due"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

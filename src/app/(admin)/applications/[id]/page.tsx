@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { addNoteAction, assignOwnerAction, changeStageAction } from "@/server/actions";
+import { addNoteAction, assignOwnerAction, changeStageAction, updateNextStepAction } from "@/server/actions";
+import { displayNextStep } from "@/lib/in-process";
 import { getApplicationDetail, listActiveAdmins, listStages } from "@/server/queries";
 import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
 
@@ -195,6 +196,27 @@ async function ApplicationContent({
                 ))}
               </select>
               <Button type="submit">Update stage</Button>
+            </form>
+            <h2 className="pt-2 font-semibold">Next step</h2>
+            <p className="text-sm text-muted">Showing: {displayNextStep(stage.key, applicant.nextStep)}</p>
+            <form action={updateNextStepAction.bind(null, application.id)} className="space-y-2">
+              <input
+                name="nextStep"
+                aria-label="Next step override"
+                placeholder="Leave blank to use the stage default"
+                defaultValue={applicant.nextStep ?? ""}
+                className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
+              />
+              <input
+                name="nextStepDue"
+                aria-label="Next step due date"
+                type="date"
+                defaultValue={applicant.nextStepDue ?? ""}
+                className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
+              />
+              <Button type="submit" variant="outline">
+                Save next step
+              </Button>
             </form>
             <h2 className="pt-2 font-semibold">Owner</h2>
             <form action={assignOwnerAction.bind(null, application.id)} className="space-y-2">
