@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { trackLabel } from "@/lib/tracks";
 import { updatePositionFormAction } from "@/server/actions";
 import { getPositionBySlug, listApplications } from "@/server/queries";
 
@@ -46,7 +47,7 @@ async function PositionContent({
         </p>
         <h1 className="text-2xl font-semibold tracking-tight">{position.title}</h1>
         <p className="mt-1 text-sm text-muted">
-          {position.track.replaceAll("_", " ")} · {position.status}
+          {trackLabel(position.track, position.trackName)} · {position.status}
           {position.locationNote ? ` · ${position.locationNote}` : ""}
         </p>
       </header>

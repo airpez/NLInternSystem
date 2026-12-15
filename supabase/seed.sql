@@ -11,6 +11,13 @@ insert into public.admins (id, email, name, active) values
   ('20000000-0000-4000-8000-000000000004', 'sample.four@nextlayer.us', 'Sample Admin Four', true)
 on conflict (email) do nothing;
 
+-- Tracks are created by the migration. Repeat the insert so a re-run of this
+-- seed still has the two original slugs before positions reference them.
+insert into public.tracks (slug, name, active, sort_order) values
+  ('consulting', 'Consulting', true, 10),
+  ('software_factory', 'Software factory', true, 20)
+on conflict (slug) do nothing;
+
 insert into public.positions (
   id, slug, title, track, description, location_note, start_date, length, status,
   formbricks_form_id, public_url, field_map, scoring_config, created_by
