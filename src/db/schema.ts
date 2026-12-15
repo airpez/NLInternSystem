@@ -169,6 +169,19 @@ export const emailTemplates = pgTable("email_templates", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const emailRules = pgTable("email_rules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  templateId: uuid("template_id")
+    .notNull()
+    .references(() => emailTemplates.id, { onDelete: "cascade" }),
+  event: text("event").notNull(),
+  stageId: uuid("stage_id").references(() => stages.id, { onDelete: "set null" }),
+  trackSlug: text("track_slug"),
+  active: boolean("active").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const emailLogs = pgTable("email_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
   applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
@@ -191,5 +204,6 @@ export const schema = {
   scorecards,
   activities,
   emailTemplates,
+  emailRules,
   emailLogs,
 };

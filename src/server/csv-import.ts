@@ -142,6 +142,7 @@ async function writeRow(
     body: "Imported from CSV.",
     metadata: { email: input.row.email },
   });
+  // Do not fire form_submitted. CSV rows are existing applicants and must not get confirmation email.
 
   if (input.row.note) {
     await tx.insert(activities).values({

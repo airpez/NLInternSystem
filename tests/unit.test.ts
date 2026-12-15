@@ -8,7 +8,7 @@ import {
   prepareMagicLink,
 } from "@/lib/access";
 import { dedupeApplicants, mapCsvRows, parseCsv, suggestField } from "@/lib/csv";
-import { emailDeliveryPlan } from "@/lib/email";
+import { emailDeliveryPlan, renderTemplate, ruleMatches, type EmailRuleMatch } from "@/lib/email";
 import { mapFieldMap, parseUsBased } from "@/lib/map-answers";
 import { evaluateRequirements } from "@/lib/scoring";
 import { isActiveTrackSlug, prepareTrack, trackLabel } from "@/lib/tracks";
@@ -87,8 +87,43 @@ describe("requirements flag", () => {
 
 describe("email adapter", () => {
   it("stays off until a provider is configured", () => {
-    expect(emailDeliveryPlan(undefined).status).toBe("skipped");
+    expect(emailDeliveryPlan(undefined).status).toBe("skipped_no_provider");
     expect(emailDeliveryPlan("resend").status).toBe("failed");
+  });
+
+  it("fills applicant_name and position_title and leaves unknown tokens in place", () => {
+    const body = "Hi {{applicant_name}},\n\nThank you for applying to the {{position_title}} role at Next Layer.";
+    expect(
+      renderTemplate(body, {
+        applicant_name: "Sample Applicant",
+        position_title: "Software Factory Intern",
+      }),
+    ).toBe("Hi Sample Applicant,\n\nThank you for applying to the Software Factory Intern role at Next Layer.");
+    expect(renderTemplate("Hello {{track_name}}", {})).toBe("Hello {{track_name}}");
+  });
+
+  it("matches active rules by event, stage, and track", () => {
+    const rule = (overrides: Partial<EmailRuleMatch>): EmailRuleMatch => ({
+      active: true,
+      event: "stage_entered",
+      stageId: "stage-new",
+      trackSlug: null,
+      ...overrides,
+    });
+    const entered = { event: "stage_entered" as const, stageId: "stage-new", trackSlug: "consulting" };
+    expect(ruleMatches(rule({}), entered)).toBe(true);
+    expect(ruleMatches(rule({ active: false }), entered)).toBe(false);
+    expect(ruleMatches(rule({ event: "form_submitted", stageId: null }), entered)).toBe(false);
+    expect(ruleMatches(rule({ stageId: "stage-other" }), entered)).toBe(false);
+    expect(ruleMatches(rule({ trackSlug: "consulting" }), entered)).toBe(true);
+    expect(ruleMatches(rule({ trackSlug: "software_factory" }), entered)).toBe(false);
+    expect(
+      ruleMatches(rule({ event: "manual", stageId: null }), {
+        event: "form_submitted",
+        stageId: null,
+        trackSlug: null,
+      }),
+    ).toBe(false);
   });
 });
 

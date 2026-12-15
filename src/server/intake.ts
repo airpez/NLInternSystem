@@ -7,6 +7,7 @@ import { mapFieldMap, type MappedApplicant } from "@/lib/map-answers";
 import { downloadResume, extractResumeText, sanitizeFilename } from "@/lib/resume";
 import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { safeFireEmailEvent } from "@/server/email";
 
 export type FormbricksPayload = {
   event?: string;
@@ -59,7 +60,7 @@ export async function processIntake(
   const answers = payload.data?.data ?? {};
   const byCode = payload.data?.dataByQuestionCode;
 
-  return getDb().transaction(async (tx) => {
+  const result = await getDb().transaction(async (tx) => {
     const existing = await tx
       .select({ id: applications.id, applicantId: applications.applicantId, resumePath: applicants.resumePath })
       .from(applications)
@@ -176,8 +177,13 @@ export async function processIntake(
     });
 
     await copyResume(tx, deps, applicantId, mapped);
-    return { ok: true, duplicate: false, applicationId, applicantId };
+    return { ok: true as const, duplicate: false, applicationId, applicantId };
   });
+
+  if (!result.duplicate) {
+    await safeFireEmailEvent("form_submitted", result.applicationId);
+  }
+  return result;
 }
 
 async function findPositionForPayload(
