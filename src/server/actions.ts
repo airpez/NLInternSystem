@@ -15,6 +15,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/server/auth";
 import { safeFireEmailEvent } from "@/server/email";
 import { importApplicants, type CsvImportSummary } from "@/server/csv-import";
+import { createImportLog } from "@/server/import-log";
 
 export async function signOutAction() {
   const supabase = await createClient();
@@ -147,13 +148,28 @@ export async function importCsvAction(
   const text = await file.text();
   const table = parseCsv(text);
   const rows = mapCsvRows({ headers: table.headers, rows: table.rows, mapping });
-  const summary = await importApplicants({ rows, defaultPositionId, adminId: admin.id });
+  const summary = await importApplicants({
+    rows,
+    defaultPositionId,
+    adminId: admin.id,
+    meta: {
+      adminEmail: admin.email,
+      fileName: file.name,
+      fileSize: file.size,
+      headers: table.headers,
+      mapping,
+    },
+  });
   revalidatePath("/applicants");
   revalidatePath("/positions");
   return summary;
 }
 
 function emptySummary(error: string): CsvImportSummary {
+  const log = createImportLog();
+  log.start({ fileName: "unknown", rowCount: 0 });
+  log.recordError({ row: 0, field: "file", reason: error });
+  log.row(`row 0 key=none action=error field=file reason=${error} us_based=unknown derived=no`);
   return {
     createdApplicants: 0,
     updatedApplicants: 0,
@@ -162,6 +178,7 @@ function emptySummary(error: string): CsvImportSummary {
     duplicateEmails: [],
     skipped: 0,
     errors: [error],
+    debug: log.finish(),
   };
 }
 

@@ -12,8 +12,9 @@ import {
   siblingResumeTextPath,
 } from "@/lib/document-backfill";
 import { validateApplicantUpload } from "@/lib/documents";
-import { extractResumeText, sanitizeFilename } from "@/lib/resume";
+import { extractResumeOutcome, sanitizeFilename } from "@/lib/resume";
 import { insertApplicantDocument } from "@/server/document-storage";
+import { createImportLog } from "@/server/import-log";
 
 loadLocalEnv();
 
@@ -48,6 +49,13 @@ if ("error" in parsed) {
   console.error(parsed.error);
   process.exit(1);
 }
+
+const log = createImportLog();
+log.start({
+  fileName: "documents.csv",
+  fileSize: statSync(manifestPath).size,
+  rowCount: parsed.rows.length,
+});
 
 const db = getDb();
 const people = await db.select({ id: applicants.id, name: applicants.name }).from(applicants);
@@ -111,25 +119,29 @@ for (const match of matches) {
   });
   if (!checked.ok) {
     summary.invalid.push(`${label}: ${checked.error}`);
+    log.file({ fileName, size: bytes.byteLength, upload: "rejected", extraction: "not-run" });
     continue;
   }
   const stored = existing.filter((document) => document.applicantId === match.applicantId);
   if (isSameStoredDocument(stored, fileName, bytes.byteLength)) {
     summary.skipped += 1;
-    console.log(`skip ${label}: ${fileName} is already stored`);
+    log.file({ fileName, size: bytes.byteLength, upload: "skipped", extraction: "not-run" });
     continue;
   }
 
   if (dryRun) {
     summary.uploaded += 1;
-    console.log(`would upload ${label}: ${match.row.filePath} as ${match.docType} (${match.source})`);
+    log.file({ fileName, size: bytes.byteLength, upload: "dry-run", extraction: "not-run" });
     continue;
   }
 
   const textPath = path.resolve(root, siblingResumeTextPath(match.row.filePath));
-  const extractedText = existsSync(textPath)
-    ? readFileSync(textPath, "utf8").trim() || null
-    : (await extractResumeText(fileName, bytes)).trim() || null;
+  const fromFile = existsSync(textPath);
+  const outcome = fromFile
+    ? { text: readFileSync(textPath, "utf8").trim(), failed: false }
+    : await extractResumeOutcome(fileName, bytes);
+  const extractedText = outcome.text.trim() || null;
+  const extraction = outcome.failed ? "failed" : "ok";
 
   try {
     await db.transaction(async (tx) => {
@@ -146,27 +158,23 @@ for (const match of matches) {
     });
     existing.push({ applicantId: match.applicantId, fileName: checked.filename, sizeBytes: bytes.byteLength });
     summary.uploaded += 1;
-    console.log(`uploaded ${label}: ${fileName}`);
+    log.file({ fileName, size: bytes.byteLength, upload: "ok", extraction, chars: outcome.text.trim().length });
   } catch {
     summary.failed.push(label);
-    console.error(`failed ${label}`);
+    log.file({ fileName, size: bytes.byteLength, upload: "failed", extraction, chars: outcome.text.trim().length });
   }
 }
 
-console.log("");
-console.log(dryRun ? "Dry run. Nothing was uploaded." : "Import finished.");
-console.log(`${dryRun ? "Would upload" : "Uploaded"}: ${summary.uploaded}`);
-console.log(`Already stored: ${summary.skipped}`);
-console.log(`No match: ${summary.noMatch.length}`);
-for (const line of summary.noMatch) console.log(`  no match: ${line}`);
-console.log(`Ambiguous: ${summary.ambiguous.length}`);
-for (const line of summary.ambiguous) console.log(`  ambiguous: ${line}`);
-console.log(`Invalid: ${summary.invalid.length}`);
-for (const line of summary.invalid) console.log(`  invalid: ${line}`);
-console.log(`Missing file: ${summary.missing.length}`);
-for (const line of summary.missing) console.log(`  missing: ${line}`);
-console.log(`Failed: ${summary.failed.length}`);
-for (const line of summary.failed) console.log(`  failed: ${line}`);
+log.row(dryRun ? "dry-run nothing was uploaded" : "import finished");
+log.row(
+  `summary uploaded=${summary.uploaded} already_stored=${summary.skipped} no_match=${summary.noMatch.length} ambiguous=${summary.ambiguous.length} invalid=${summary.invalid.length} missing=${summary.missing.length} failed=${summary.failed.length}`,
+);
+for (const line of summary.noMatch) log.row(`no match ${line}`);
+for (const line of summary.ambiguous) log.row(`ambiguous ${line}`);
+for (const line of summary.invalid) log.row(`invalid ${line}`);
+for (const line of summary.missing) log.row(`missing ${line}`);
+for (const line of summary.failed) log.row(`failed ${line}`);
+log.finish();
 
 await getSql().end({ timeout: 5 });
 if (summary.failed.length) process.exit(1);

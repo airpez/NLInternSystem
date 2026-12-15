@@ -145,6 +145,18 @@ export const applications = pgTable(
   ],
 );
 
+export const importRuns = pgTable("import_runs", {
+  id: text("id").primaryKey(),
+  adminId: uuid("admin_id").references(() => admins.id, { onDelete: "set null" }),
+  adminEmail: text("admin_email"),
+  fileName: text("file_name"),
+  rowCount: integer("row_count").notNull(),
+  counts: jsonb("counts").$type<{ created: number; updated: number; skipped: number; error: number }>().notNull(),
+  errors: jsonb("errors").$type<{ row: number; field: string; reason: string }[]>().notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }).notNull(),
+});
+
 export const applicantDocuments = pgTable(
   "applicant_documents",
   {
@@ -236,6 +248,7 @@ export const schema = {
   positions,
   applicants,
   applicantDocuments,
+  importRuns,
   applications,
   scorecards,
   activities,

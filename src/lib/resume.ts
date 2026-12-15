@@ -45,6 +45,11 @@ export function sanitizeFilename(filename: string) {
 }
 
 export async function extractResumeText(filename: string, bytes: Buffer) {
+  const outcome = await extractResumeOutcome(filename, bytes);
+  return outcome.text;
+}
+
+export async function extractResumeOutcome(filename: string, bytes: Buffer): Promise<{ text: string; failed: boolean }> {
   const lower = filename.toLowerCase();
   try {
     if (lower.endsWith(".pdf")) {
@@ -52,7 +57,7 @@ export async function extractResumeText(filename: string, bytes: Buffer) {
       const parser = new PDFParse({ data: bytes });
       try {
         const result = await parser.getText();
-        return result.text?.trim() ?? "";
+        return { text: result.text?.trim() ?? "", failed: false };
       } finally {
         await parser.destroy();
       }
@@ -60,10 +65,11 @@ export async function extractResumeText(filename: string, bytes: Buffer) {
     if (lower.endsWith(".docx")) {
       const mammoth = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer: bytes });
-      return result.value?.trim() ?? "";
+      return { text: result.value?.trim() ?? "", failed: false };
     }
-  } catch (error) {
-    console.error("Resume text extraction failed", error);
+    return { text: "", failed: false };
+  } catch {
+    console.error("Resume text extraction failed");
+    return { text: "", failed: true };
   }
-  return "";
 }
