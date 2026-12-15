@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import type { DatabaseTransaction } from "@/db";
 import { getDb } from "@/db";
@@ -98,7 +98,7 @@ export async function processIntake(
     });
     if (!mapped.email) throw new IntakeError(422, "Response has no email");
 
-    const applicantId = await upsertApplicant(tx, mapped, "form");
+    const applicantId = (await upsertApplicant(tx, mapped, "form")).id;
     const [savedApplicant] = await tx
       .select({ usBased: applicants.usBased })
       .from(applicants)
@@ -211,13 +211,33 @@ async function findPositionForPayload(
   return null;
 }
 
+export async function findApplicantMatch(
+  tx: DatabaseTransaction,
+  mapped: Pick<MappedApplicant, "email" | "name" | "appliedDate">,
+) {
+  const email = mapped.email?.trim().toLowerCase() || null;
+  if (email) {
+    const [byEmail] = await tx.select().from(applicants).where(eq(applicants.email, email)).limit(1);
+    if (byEmail) return byEmail;
+  }
+  const name = mapped.name?.trim().toLowerCase() ?? "";
+  if (!name) return null;
+  const dateMatch = mapped.appliedDate ? eq(applicants.appliedDate, mapped.appliedDate) : isNull(applicants.appliedDate);
+  const matches = await tx
+    .select()
+    .from(applicants)
+    .where(and(sql`lower(btrim(${applicants.name})) = ${name}`, dateMatch));
+  if (!matches.length) return null;
+  return matches.find((row) => row.email == null) ?? (email ? null : matches[0]);
+}
+
 export async function upsertApplicant(
   tx: DatabaseTransaction,
   mapped: MappedApplicant,
   source: "form" | "csv_import" | "email",
 ) {
-  const email = mapped.email!.toLowerCase();
-  const [existing] = await tx.select().from(applicants).where(eq(applicants.email, email)).limit(1);
+  const email = mapped.email?.trim().toLowerCase() || null;
+  const existing = await findApplicantMatch(tx, mapped);
   if (!existing) {
     const [created] = await tx
       .insert(applicants)
@@ -250,13 +270,14 @@ export async function upsertApplicant(
         emailText: mapped.emailText,
       })
       .returning({ id: applicants.id });
-    return created.id;
+    return { id: created.id, created: true };
   }
 
   await tx
     .update(applicants)
     .set({
       name: mapped.name?.trim() || existing.name,
+      email: existing.email ?? email,
       phone: mapped.phone ?? existing.phone,
       school: mapped.school ?? existing.school,
       gradDate: mapped.gradDate ?? existing.gradDate,
@@ -275,21 +296,21 @@ export async function upsertApplicant(
       resumeAttached: mapped.resumeAttached ?? existing.resumeAttached,
       whyThisScore: mapped.whyThisScore ?? existing.whyThisScore,
       appliedDate: mapped.appliedDate ?? existing.appliedDate,
-      emails: mapped.emails.length ? emailsToStore(existing.email, mapped.emails) : existing.emails,
+      emails: mapped.emails.length ? emailsToStore(existing.email ?? email, mapped.emails) : existing.emails,
       url1: mapped.url1 ?? existing.url1,
       url2: mapped.url2 ?? existing.url2,
       url3: mapped.url3 ?? existing.url3,
       emailText: mapped.emailText ?? existing.emailText,
     })
     .where(eq(applicants.id, existing.id));
-  return existing.id;
+  return { id: existing.id, created: false };
 }
 
-function emailsToStore(primary: string, listed: string[]) {
+function emailsToStore(primary: string | null, listed: string[]) {
   const seen = new Set<string>();
   const emails: string[] = [];
   for (const email of [primary, ...listed]) {
-    const normalized = email.trim().toLowerCase();
+    const normalized = email?.trim().toLowerCase() ?? "";
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
     emails.push(normalized);

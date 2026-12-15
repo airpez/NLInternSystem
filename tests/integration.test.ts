@@ -4,9 +4,10 @@ import postgres from "postgres";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { getDb } from "@/db";
-import { activities, admins, applicants, applications, positions } from "@/db/schema";
-import { mapCsvRows, parseCsv } from "@/lib/csv";
+import { activities, admins, applicants, applications, emailRules, emailTemplates, positions } from "@/db/schema";
+import { mapCsvRows, parseCsv, suggestField } from "@/lib/csv";
 import { importApplicants } from "@/server/csv-import";
+import { fireEmailEvent } from "@/server/email";
 import { processIntake, type FormbricksPayload } from "@/server/intake";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -24,9 +25,14 @@ describeDb("database", () => {
       .select({ id: applicants.id })
       .from(applicants)
       .where(like(applicants.email, "vitest-%"));
-    const ids = [...imported, ...vitestRows].map((row) => row.id);
+    const named = await db
+      .select({ id: applicants.id })
+      .from(applicants)
+      .where(like(applicants.name, "Vitest %"));
+    const ids = [...imported, ...vitestRows, ...named].map((row) => row.id);
     if (ids.length) await db.delete(applicants).where(inArray(applicants.id, ids));
     await db.delete(positions).where(like(positions.slug, "vitest-%"));
+    await db.delete(emailTemplates).where(eq(emailTemplates.key, "vitest-no-email"));
   });
 
   it("imports the 47-row sample and dedupes a second pass", async () => {
@@ -154,6 +160,76 @@ describeDb("database", () => {
       .where(eq(applications.applicantId, saved!.id));
     expect(kinds.map((row) => row.type)).toEqual(["import"]);
     expect(application?.stageId).toBeTruthy();
+  });
+
+  it("imports a real-shaped file with blank emails and does not duplicate or email them", async () => {
+    await db.delete(applicants).where(like(applicants.name, "Vitest %"));
+    await db.delete(emailTemplates).where(eq(emailTemplates.key, "vitest-no-email"));
+    const [owner] = await db.select().from(admins).limit(1);
+    const [position] = await db.select().from(positions).where(eq(positions.slug, "software-factory-intern")).limit(1);
+    const text = readFileSync("tests/fixtures/real-shaped-applicants.csv", "utf8");
+    const table = parseCsv(text);
+    const mapping = Object.fromEntries(table.headers.map((header) => [header, suggestField(header)]));
+    const rows = mapCsvRows({ headers: table.headers, rows: table.rows, mapping });
+    const first = await importApplicants({ rows, defaultPositionId: position!.id, adminId: owner!.id });
+    expect(first.errors).toEqual([]);
+    expect(first.createdApplicants).toBe(6);
+    expect(first.duplicateEmails).toEqual(["Vitest Yes Person (2026-08-26)"]);
+
+    const saved = await db.select().from(applicants).where(like(applicants.name, "Vitest %"));
+    expect(saved).toHaveLength(6);
+    const byName = new Map(saved.map((row) => [row.name, row]));
+    expect(byName.get("Vitest Yes Person")).toMatchObject({
+      email: null,
+      handScore: 4,
+      usBased: true,
+      resumeAttached: "Yes (opened)",
+      appliedDate: "2026-08-26",
+      emailText: "Hello Lee,\nthis is the email.",
+      phone: "555-0100",
+    });
+    expect(byName.get("Vitest No Person")?.usBased).toBe(false);
+    expect(byName.get("Vitest Unknown Person")?.usBased).toBeNull();
+    expect(byName.get("Vitest Blank Usa")?.usBased).toBe(true);
+    expect(byName.get("Vitest Blank Other")).toMatchObject({
+      usBased: false,
+      email: "vitest-has-email@example.com",
+      resumeAttached: "Yes (opened plus transcript)",
+    });
+    expect(byName.get("Vitest Vague Place")?.usBased).toBeNull();
+
+    const flags = await db
+      .select({ name: applicants.name, meets: applications.meetsRequirements, reasons: applications.requirementReasons, stageId: applications.stageId, applicationId: applications.id })
+      .from(applications)
+      .innerJoin(applicants, eq(applications.applicantId, applicants.id))
+      .where(like(applicants.name, "Vitest %"));
+    const noPerson = flags.find((row) => row.name === "Vitest No Person");
+    const unknownPerson = flags.find((row) => row.name === "Vitest Unknown Person");
+    expect(noPerson?.meets).toBe(false);
+    expect(noPerson?.reasons).toContain("Not based in the US");
+    expect(unknownPerson?.meets).toBe(false);
+    expect(unknownPerson?.reasons).toContain("US-based status is unknown");
+
+    const yes = flags.find((row) => row.name === "Vitest Yes Person");
+    await db.update(applications).set({ stageId: "10000000-0000-4000-8000-000000000004" }).where(eq(applications.id, yes!.applicationId));
+    const second = await importApplicants({ rows, defaultPositionId: position!.id, adminId: owner!.id });
+    expect(second.createdApplicants).toBe(0);
+    expect(second.updatedApplicants).toBe(6);
+    const [restaged] = await db.select({ stageId: applications.stageId }).from(applications).where(eq(applications.id, yes!.applicationId));
+    expect(restaged?.stageId).toBe("10000000-0000-4000-8000-000000000004");
+
+    const [template] = await db
+      .insert(emailTemplates)
+      .values({ key: "vitest-no-email", subject: "Hello", body: "Hello {{applicant_name}}", active: true })
+      .returning({ id: emailTemplates.id });
+    await db.insert(emailRules).values({ templateId: template.id, event: "form_submitted", active: true });
+    await fireEmailEvent("form_submitted", yes!.applicationId, owner!.id);
+    const skips = await db
+      .select({ type: activities.type, body: activities.body })
+      .from(activities)
+      .where(eq(activities.applicationId, yes!.applicationId));
+    expect(skips.some((row) => row.type === "email_skipped" && row.body.includes("no email"))).toBe(true);
+    await db.delete(emailTemplates).where(eq(emailTemplates.id, template.id));
   });
 
   it("accepts a Formbricks response once and ignores the retry", async () => {

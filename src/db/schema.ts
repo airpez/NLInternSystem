@@ -72,7 +72,7 @@ export const applicants = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    email: text("email").notNull().unique(),
+    email: text("email").unique(),
     phone: text("phone"),
     school: text("school"),
     gradDate: text("grad_date"),

@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { addNoteAction, assignOwnerAction, changeStageAction } from "@/server/actions";
 import { getApplicationDetail, listActiveAdmins, listStages } from "@/server/queries";
-import { displayAnswer, fieldLabel, formatWhen, locationLabel, scoreLabel, usBasedLabel } from "@/lib/utils";
+import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedLabel } from "@/lib/utils";
 
 export default function ApplicationPage({ params }: { params: Promise<{ id: string }> }) {
   return (
@@ -41,15 +41,11 @@ async function ApplicationContent({ params }: { params: Promise<{ id: string }> 
             <Link href={`/positions/${position.slug}`}>{position.title}</Link>
           </p>
           <h1 className="text-2xl font-semibold tracking-tight">{applicant.name}</h1>
-          <p className="text-sm text-muted">{applicant.email}</p>
+          <p className="text-sm text-muted">{applicant.email ?? "No email on file"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge variant="accent">{stage.label}</Badge>
-          {application.meetsRequirements ? null : (
-            <Badge title={(application.requirementReasons ?? []).join("; ")} variant="warning">
-              Doesn&apos;t meet requirements
-            </Badge>
-          )}
+          <RequirementBadge meets={application.meetsRequirements} reasons={application.requirementReasons ?? []} />
         </div>
       </header>
 
@@ -208,6 +204,15 @@ async function ApplicationContent({ params }: { params: Promise<{ id: string }> 
         </div>
       </div>
     </div>
+  );
+}
+
+function RequirementBadge({ meets, reasons }: { meets: boolean; reasons: string[] }) {
+  if (meets) return null;
+  return (
+    <Badge title={reasons.join("; ")} variant={requirementVariant(reasons)}>
+      {requirementText(reasons)}
+    </Badge>
   );
 }
 

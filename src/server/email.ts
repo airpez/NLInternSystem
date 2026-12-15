@@ -112,6 +112,18 @@ export async function fireEmailEvent(
     );
     if (!matches) continue;
 
+    if (!context.applicantEmail) {
+      await db.insert(activities).values({
+        applicationId,
+        adminId: adminId ?? null,
+        actor: adminId ? "admin" : "system",
+        type: "email_skipped",
+        body: "Email was not sent. This applicant has no email address.",
+        metadata: { templateKey: rule.templateKey, status: "skipped_no_email", ruleId: rule.id },
+      });
+      continue;
+    }
+
     const subject = renderTemplate(rule.subject, values);
     const body = renderTemplate(rule.body, values);
     const result = await sendEmail({

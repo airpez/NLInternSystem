@@ -28,6 +28,16 @@ export function usBasedLabel(value: boolean | null) {
   return "Unknown";
 }
 
+export function requirementText(reasons: string[]) {
+  if (reasons.length === 1) return reasons[0];
+  if (reasons.length > 1) return reasons.join("; ");
+  return "Doesn't meet requirements";
+}
+
+export function requirementVariant(reasons: string[]): "neutral" | "warning" {
+  return reasons.length > 0 && reasons.every((reason) => reason === "US-based status is unknown") ? "neutral" : "warning";
+}
+
 export function scoreLabel(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === "") return "—";
   return String(value);

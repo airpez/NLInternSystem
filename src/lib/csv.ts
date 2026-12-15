@@ -1,5 +1,5 @@
-import { rowFieldErrors } from "@/lib/applicant-fields";
-import { applyFieldValue, emptyApplicant, type MappedApplicant } from "@/lib/map-answers";
+import { applicantDedupeKey, applicantDedupeLabel, rowFieldErrors } from "@/lib/applicant-fields";
+import { applyFieldValue, emptyApplicant, finalizeApplicant, type MappedApplicant } from "@/lib/map-answers";
 
 const HEADER_ALIASES: Record<string, string> = {
   name: "name",
@@ -121,34 +121,36 @@ export function mapCsvRows(input: {
       if (!field) return;
       applyFieldValue(applicant, field, row[index] ?? "");
     });
-    return applicant;
+    return finalizeApplicant(applicant);
   });
 }
 
 export function dedupeApplicants(rows: MappedApplicant[]) {
   const order: string[] = [];
-  const byEmail = new Map<string, MappedApplicant>();
+  const byKey = new Map<string, MappedApplicant>();
   const duplicateEmails = new Set<string>();
   let skipped = 0;
 
   for (const row of rows) {
-    const email = row.email?.trim().toLowerCase() ?? "";
-    if (!email || !row.name?.trim()) {
+    const key = applicantDedupeKey(row);
+    if (!key || !row.name?.trim()) {
       skipped += 1;
       continue;
     }
-    const existing = byEmail.get(email);
+    const email = row.email?.trim().toLowerCase() || null;
+    const next = { ...row, email, name: row.name.trim() };
+    const existing = byKey.get(key);
     if (!existing) {
-      order.push(email);
-      byEmail.set(email, { ...row, email, name: row.name.trim() });
+      order.push(key);
+      byKey.set(key, next);
       continue;
     }
-    duplicateEmails.add(email);
-    byEmail.set(email, mergeApplicants(existing, { ...row, email }));
+    duplicateEmails.add(applicantDedupeLabel(existing));
+    byKey.set(key, mergeApplicants(existing, next));
   }
 
   return {
-    rows: order.map((email) => byEmail.get(email)!),
+    rows: order.map((key) => byKey.get(key)!),
     duplicateEmails: [...duplicateEmails],
     skipped,
   };
@@ -164,6 +166,7 @@ function mergeApplicants(current: MappedApplicant, next: MappedApplicant): Mappe
     city: next.city || current.city,
     state: next.state || current.state,
     usBased: next.usBased === null ? current.usBased : next.usBased,
+    usBasedProvided: next.usBasedProvided === "absent" ? current.usBasedProvided : next.usBasedProvided,
     githubUrl: next.githubUrl || current.githubUrl,
     linkedinUrl: next.linkedinUrl || current.linkedinUrl,
     portfolioUrl: next.portfolioUrl || current.portfolioUrl,
@@ -178,7 +181,6 @@ function mergeApplicants(current: MappedApplicant, next: MappedApplicant): Mappe
     keySkills: next.keySkills || current.keySkills,
     notableWork: next.notableWork || current.notableWork,
     resumeAttached: next.resumeAttached ?? current.resumeAttached,
-    resumeAttachedError: next.resumeAttachedError ?? current.resumeAttachedError,
     whyThisScore: next.whyThisScore || current.whyThisScore,
     appliedDate: next.appliedDate ?? current.appliedDate,
     appliedDateError: next.appliedDateError ?? current.appliedDateError,
