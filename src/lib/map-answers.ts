@@ -1,3 +1,11 @@
+import {
+  parseAppliedDate,
+  parseEmailList,
+  parseHandScore,
+  parseResumeAttached,
+  type ResumeAttached,
+} from "@/lib/applicant-fields";
+
 export const PROFILE_FIELDS = [
   "name",
   "email",
@@ -16,6 +24,20 @@ export const PROFILE_FIELDS = [
   "position_slug",
   "stage",
   "note",
+  "hand_score",
+  "year_or_grad",
+  "major",
+  "based_in",
+  "key_skills",
+  "notable_work",
+  "resume_attached",
+  "why_this_score",
+  "applied_date",
+  "emails",
+  "url_1",
+  "url_2",
+  "url_3",
+  "email_text",
 ] as const;
 
 export type ProfileField = (typeof PROFILE_FIELDS)[number];
@@ -35,6 +57,23 @@ export type MappedApplicant = {
   positionSlug: string | null;
   stageKey: string | null;
   note: string | null;
+  handScore: number | null;
+  handScoreError: string | null;
+  yearOrGrad: string | null;
+  major: string | null;
+  basedIn: string | null;
+  keySkills: string | null;
+  notableWork: string | null;
+  resumeAttached: ResumeAttached | null;
+  resumeAttachedError: string | null;
+  whyThisScore: string | null;
+  appliedDate: string | null;
+  appliedDateError: string | null;
+  emails: string[];
+  url1: string | null;
+  url2: string | null;
+  url3: string | null;
+  emailText: string | null;
   answers: Record<string, unknown>;
   resumeUrls: string[];
 };
@@ -125,6 +164,23 @@ export function emptyApplicant(): MappedApplicant {
     positionSlug: null,
     stageKey: null,
     note: null,
+    handScore: null,
+    handScoreError: null,
+    yearOrGrad: null,
+    major: null,
+    basedIn: null,
+    keySkills: null,
+    notableWork: null,
+    resumeAttached: null,
+    resumeAttachedError: null,
+    whyThisScore: null,
+    appliedDate: null,
+    appliedDateError: null,
+    emails: [],
+    url1: null,
+    url2: null,
+    url3: null,
+    emailText: null,
     answers: {},
     resumeUrls: [],
   };
@@ -168,11 +224,65 @@ export function applyFieldValue(target: MappedApplicant, field: string, value: u
       target.name = text;
       break;
     case "email":
-      target.email = text ? text.toLowerCase() : null;
+      if (text) target.email = text.toLowerCase();
       break;
     case "phone":
       target.phone = text;
       break;
+    case "hand_score": {
+      const parsed = parseHandScore(typeof value === "string" ? value : text ?? "");
+      target.handScore = parsed.handScore;
+      target.handScoreError = parsed.error;
+      return;
+    }
+    case "year_or_grad":
+      target.yearOrGrad = text;
+      break;
+    case "major":
+      target.major = text;
+      break;
+    case "based_in":
+      target.basedIn = text;
+      break;
+    case "key_skills":
+      target.keySkills = text;
+      break;
+    case "notable_work":
+      target.notableWork = text;
+      break;
+    case "resume_attached": {
+      const parsed = parseResumeAttached(typeof value === "string" ? value : text ?? "");
+      target.resumeAttached = parsed.resumeAttached;
+      target.resumeAttachedError = parsed.error;
+      return;
+    }
+    case "why_this_score":
+      target.whyThisScore = text;
+      break;
+    case "applied_date": {
+      const parsed = parseAppliedDate(typeof value === "string" ? value : text ?? "");
+      target.appliedDate = parsed.appliedDate;
+      target.appliedDateError = parsed.error;
+      return;
+    }
+    case "emails": {
+      const listed = parseEmailList(typeof value === "string" ? value : text ?? "");
+      target.emails = listed;
+      if (!target.email && listed[0]) target.email = listed[0];
+      return;
+    }
+    case "url_1":
+      target.url1 = text;
+      break;
+    case "url_2":
+      target.url2 = text;
+      break;
+    case "url_3":
+      target.url3 = text;
+      break;
+    case "email_text":
+      target.emailText = typeof value === "string" && value.trim() ? value.replace(/\r\n/g, "\n").trim() : null;
+      return;
     case "school":
       target.school = text;
       break;

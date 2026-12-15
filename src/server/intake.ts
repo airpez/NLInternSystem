@@ -234,6 +234,20 @@ export async function upsertApplicant(
         githubUrl: mapped.githubUrl,
         linkedinUrl: mapped.linkedinUrl,
         portfolioUrl: mapped.portfolioUrl,
+        handScore: mapped.handScore,
+        yearOrGrad: mapped.yearOrGrad,
+        major: mapped.major,
+        basedIn: mapped.basedIn,
+        keySkills: mapped.keySkills,
+        notableWork: mapped.notableWork,
+        resumeAttached: mapped.resumeAttached,
+        whyThisScore: mapped.whyThisScore,
+        appliedDate: mapped.appliedDate,
+        emails: emailsToStore(email, mapped.emails),
+        url1: mapped.url1,
+        url2: mapped.url2,
+        url3: mapped.url3,
+        emailText: mapped.emailText,
       })
       .returning({ id: applicants.id });
     return created.id;
@@ -252,9 +266,35 @@ export async function upsertApplicant(
       githubUrl: mapped.githubUrl ?? existing.githubUrl,
       linkedinUrl: mapped.linkedinUrl ?? existing.linkedinUrl,
       portfolioUrl: mapped.portfolioUrl ?? existing.portfolioUrl,
+      handScore: mapped.handScore ?? existing.handScore,
+      yearOrGrad: mapped.yearOrGrad ?? existing.yearOrGrad,
+      major: mapped.major ?? existing.major,
+      basedIn: mapped.basedIn ?? existing.basedIn,
+      keySkills: mapped.keySkills ?? existing.keySkills,
+      notableWork: mapped.notableWork ?? existing.notableWork,
+      resumeAttached: mapped.resumeAttached ?? existing.resumeAttached,
+      whyThisScore: mapped.whyThisScore ?? existing.whyThisScore,
+      appliedDate: mapped.appliedDate ?? existing.appliedDate,
+      emails: mapped.emails.length ? emailsToStore(existing.email, mapped.emails) : existing.emails,
+      url1: mapped.url1 ?? existing.url1,
+      url2: mapped.url2 ?? existing.url2,
+      url3: mapped.url3 ?? existing.url3,
+      emailText: mapped.emailText ?? existing.emailText,
     })
     .where(eq(applicants.id, existing.id));
   return existing.id;
+}
+
+function emailsToStore(primary: string, listed: string[]) {
+  const seen = new Set<string>();
+  const emails: string[] = [];
+  for (const email of [primary, ...listed]) {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    emails.push(normalized);
+  }
+  return emails.length ? emails : null;
 }
 
 async function newStageId(tx: DatabaseTransaction) {

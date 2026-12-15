@@ -5,7 +5,7 @@ import { useActionState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { importCsvAction } from "@/server/actions";
-import { dedupeApplicants, mapCsvRows, parseCsv, suggestField } from "@/lib/csv";
+import { dedupeApplicants, mapCsvRows, parseCsv, partitionImportRows, suggestField } from "@/lib/csv";
 import { PROFILE_FIELDS } from "@/lib/map-answers";
 
 const FIELDS = ["", ...PROFILE_FIELDS];
@@ -24,7 +24,8 @@ export function CsvImporter({
   const preview = useMemo(() => {
     if (!parsed.headers.length) return null;
     const rows = mapCsvRows({ headers: parsed.headers, rows: parsed.rows, mapping });
-    return dedupeApplicants(rows);
+    const checked = partitionImportRows(rows);
+    return { ...dedupeApplicants(checked.valid), errors: checked.errors };
   }, [parsed, mapping]);
 
   return (
@@ -120,8 +121,16 @@ export function CsvImporter({
         <p className="text-sm text-muted">
           {parsed.rows.length} rows, {preview.rows.length} unique emails
           {preview.duplicateEmails.length ? `, ${preview.duplicateEmails.length} duplicate emails collapsed` : ""}
-          {preview.skipped ? `, ${preview.skipped} rows skipped for a missing name or email` : ""}.
+          {preview.skipped ? `, ${preview.skipped} rows skipped for a missing name or email` : ""}
+          {preview.errors.length ? `, ${preview.errors.length} rows with field errors` : ""}.
         </p>
+      ) : null}
+      {preview?.errors.length ? (
+        <ul className="list-disc pl-5 text-sm text-warning">
+          {preview.errors.map((error) => (
+            <li key={error}>{error}</li>
+          ))}
+        </ul>
       ) : null}
 
       <Button disabled={pending || !text} type="submit">

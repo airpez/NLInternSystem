@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 
 import { getDb, type DatabaseTransaction } from "@/db";
 import { activities, applicants, applications, positions, stages } from "@/db/schema";
-import { dedupeApplicants } from "@/lib/csv";
+import { dedupeApplicants, partitionImportRows } from "@/lib/csv";
 import type { MappedApplicant } from "@/lib/map-answers";
 import { evaluateRequirements } from "@/lib/scoring";
 import { upsertApplicant } from "@/server/intake";
@@ -22,7 +22,8 @@ export async function importApplicants(input: {
   defaultPositionId: string | null;
   adminId: string;
 }): Promise<CsvImportSummary> {
-  const deduped = dedupeApplicants(input.rows);
+  const checked = partitionImportRows(input.rows);
+  const deduped = dedupeApplicants(checked.valid);
   const summary: CsvImportSummary = {
     createdApplicants: 0,
     updatedApplicants: 0,
@@ -30,7 +31,7 @@ export async function importApplicants(input: {
     matchedApplications: 0,
     duplicateEmails: deduped.duplicateEmails,
     skipped: deduped.skipped,
-    errors: [],
+    errors: checked.errors,
   };
 
   const db = getDb();
