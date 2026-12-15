@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { devLoginAllowed } from "@/lib/access";
 import { GoogleSignIn } from "@/components/google-sign-in";
+import { MagicLinkSignIn } from "@/components/magic-link-sign-in";
 
 export default function LoginPage({
   searchParams,
@@ -27,10 +28,16 @@ async function LoginContent({ searchParams }: { searchParams: Promise<{ error?: 
       <p className="text-xs tracking-[0.16em] text-muted uppercase">Next Layer</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">Applicant Manager</h1>
       <p className="mt-3 text-sm text-muted">
-        Google sign-in for @nextlayer.us accounts that are on the admin allowlist. Everyone else is turned away.
+        Sign in with Google or an email link. Only @nextlayer.us accounts on the admin allowlist can get in.
       </p>
       <div className="mt-8 rounded-xl border border-border bg-card p-5">
         <GoogleSignIn />
+        <div className="my-5 flex items-center gap-3 text-xs tracking-wide text-muted uppercase">
+          <span className="h-px flex-1 bg-border" />
+          or
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        <MagicLinkSignIn />
         <ErrorMessage code={params.error} />
         {showDevLogin ? (
           <form action="/api/auth/dev-login" method="post" className="mt-6 space-y-2 border-t border-border pt-4">
@@ -59,11 +66,11 @@ async function LoginContent({ searchParams }: { searchParams: Promise<{ error?: 
 function ErrorMessage({ code }: { code?: string }) {
   const message =
     code === "domain"
-      ? "That Google account is not an @nextlayer.us address."
+      ? "That account is not an @nextlayer.us address."
       : code === "allowlist"
         ? "That account is not on the admin allowlist."
         : code === "oauth"
-          ? "Google sign-in did not finish."
+          ? "Sign-in did not finish. Request a new link, or try Google again."
           : code === "dev"
             ? "Local sign-in is unavailable."
             : null;

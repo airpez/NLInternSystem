@@ -10,6 +10,22 @@ export function isNextLayerEmail(email: string) {
   return normalizeEmail(email).endsWith(NEXTLAYER_DOMAIN);
 }
 
+/** Domain check only. Allowlist membership is decided later, after the link is opened. */
+export function prepareMagicLink(email: string):
+  | { ok: true; email: string }
+  | { ok: false; message: string } {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return { ok: false, message: "Enter your @nextlayer.us email." };
+  if (!isNextLayerEmail(normalized)) {
+    return { ok: false, message: "Use your @nextlayer.us email." };
+  }
+  return { ok: true, email: normalized };
+}
+
+export function magicLinkRedirectTo(origin: string) {
+  return `${origin.replace(/\/$/, "")}/auth/callback`;
+}
+
 export function decideAccess(
   email: string | null | undefined,
   admin: { active: boolean } | null,

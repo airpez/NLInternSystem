@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { decideAccess, devLoginAllowed, isNextLayerEmail } from "@/lib/access";
+import {
+  decideAccess,
+  devLoginAllowed,
+  isNextLayerEmail,
+  magicLinkRedirectTo,
+  prepareMagicLink,
+} from "@/lib/access";
 import { dedupeApplicants, mapCsvRows, parseCsv, suggestField } from "@/lib/csv";
 import { emailDeliveryPlan } from "@/lib/email";
 import { mapFieldMap, parseUsBased } from "@/lib/map-answers";
@@ -17,6 +23,13 @@ describe("allowlist", () => {
     expect(decideAccess("ada@nextlayer.us", null)).toBe("allowlist");
     expect(decideAccess("ada@nextlayer.us", { active: false })).toBe("allowlist");
     expect(decideAccess(null, null)).toBe("missing");
+  });
+
+  it("asks for a magic link only for @nextlayer.us addresses", () => {
+    expect(prepareMagicLink("  Ada@NextLayer.us ")).toEqual({ ok: true, email: "ada@nextlayer.us" });
+    expect(prepareMagicLink("ada@gmail.com").ok).toBe(false);
+    expect(prepareMagicLink("").ok).toBe(false);
+    expect(magicLinkRedirectTo("http://localhost:3000/")).toBe("http://localhost:3000/auth/callback");
   });
 
   it("allows the local dev sign-in only on localhost against local Supabase", () => {
