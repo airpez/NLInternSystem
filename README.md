@@ -31,7 +31,7 @@ npm run lint
 npm run build
 ```
 
-Import `sample/applicants.csv` from the CSV import screen (47 fake people). The Dec 10 table headers are in `docs/applicants-template.csv` (see `docs/applicants-template.md`). A sample Formbricks payload is in `docs/formbricks/`.
+Import `sample/applicants.csv` from the CSV import screen (47 fake people). The real-file headers, including blank emails, are in `docs/applicants-template.csv` (see `docs/applicants-template.md`). A sample Formbricks payload is in `docs/formbricks/`.
 
 ## Setup steps for David
 

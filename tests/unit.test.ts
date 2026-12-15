@@ -7,8 +7,9 @@ import {
   magicLinkRedirectTo,
   prepareMagicLink,
 } from "@/lib/access";
-import { parseAppliedDate, parseEmailList, parseHandScore, parseResumeAttached } from "@/lib/applicant-fields";
+import { applicantDedupeKey, parseAppliedDate, parseEmailList, parseHandScore } from "@/lib/applicant-fields";
 import { dedupeApplicants, mapCsvRows, parseCsv, partitionImportRows, suggestField } from "@/lib/csv";
+import { inferUsBased } from "@/lib/us-based";
 import { emailDeliveryPlan, renderTemplate, ruleMatches, type EmailRuleMatch } from "@/lib/email";
 import { mapFieldMap, parseUsBased } from "@/lib/map-answers";
 import { evaluateRequirements } from "@/lib/scoring";
@@ -225,8 +226,6 @@ describe("pdf applicant fields", () => {
     expect(parseHandScore("4").handScore).toBe(4);
     expect(parseHandScore("6").error).toMatch(/1 to 5/);
     expect(parseHandScore("3.5").error).toMatch(/1 to 5/);
-    expect(parseResumeAttached("Opened").resumeAttached).toBe("opened");
-    expect(parseResumeAttached("maybe").error).toMatch(/yes, no, or opened/);
     expect(parseAppliedDate("12/10/2024").appliedDate).toBe("2024-12-10");
     expect(parseAppliedDate("2024-12-10").appliedDate).toBe("2024-12-10");
     expect(parseAppliedDate("2/31/2024").error).toMatch(/not a real date/);
@@ -287,5 +286,35 @@ describe("csv dedupe", () => {
       school: "New School",
       usBased: true,
     });
+  });
+
+  it("keeps a row with no email and collapses the same name and applied date", () => {
+    const table = parseCsv(
+      [
+        "name,emails,applied_date,based_in,us_based,resume_attached",
+        "Ada Lovelace,,2026-08-26,London,no,Yes (opened)",
+        "Ada Lovelace,,2026-08-26,London,no,Yes (opened)",
+        "Grace Hopper,,2026-08-26,USA,,Drive link only",
+        "Grace Hopper,,2026-09-01,Toronto,unknown,No (offered to send)",
+      ].join("\n"),
+    );
+    const mapped = mapCsvRows({
+      headers: table.headers,
+      rows: table.rows,
+      mapping: Object.fromEntries(table.headers.map((header) => [header, header])),
+    });
+    expect(mapped[0].email).toBeNull();
+    expect(mapped[0].resumeAttached).toBe("Yes (opened)");
+    expect(mapped[0].usBased).toBe(false);
+    expect(mapped[2].usBased).toBe(true);
+    expect(mapped[3].usBased).toBeNull();
+    const result = dedupeApplicants(mapped);
+    expect(result.skipped).toBe(0);
+    expect(result.rows).toHaveLength(3);
+    expect(result.duplicateEmails).toEqual(["Ada Lovelace (2026-08-26)"]);
+    expect(applicantDedupeKey(result.rows[0])).toBe("name:ada lovelace|2026-08-26");
+    expect(inferUsBased("Austin, TX")).toBe(true);
+    expect(inferUsBased("Canada")).toBe(false);
+    expect(inferUsBased("Somewhere")).toBeNull();
   });
 });

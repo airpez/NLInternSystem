@@ -15,7 +15,7 @@ import type { ColumnFiltersState, SortingState } from "@tanstack/table-core";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import type { ApplicantTableRow } from "@/server/queries";
-import { formatWhen, locationLabel, scoreLabel, usBasedLabel } from "@/lib/utils";
+import { formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedLabel } from "@/lib/utils";
 
 type TableRow = ApplicantTableRow & {
   location: string;
@@ -56,10 +56,10 @@ export function ApplicantsTable({
             <Link className="font-medium underline-offset-2 hover:underline" href={`/applications/${row.original.applicationId}`}>
               {row.original.name}
             </Link>
-            <p className="text-xs text-muted">{row.original.email}</p>
+            <p className="text-xs text-muted">{row.original.email ?? "No email"}</p>
             {row.original.meetsRequirements ? null : (
-              <Badge className="mt-1" title={row.original.reasons.join("; ")} variant="warning">
-                Doesn&apos;t meet requirements
+              <Badge className="mt-1" title={row.original.reasons.join("; ")} variant={requirementVariant(row.original.reasons)}>
+                {requirementText(row.original.reasons)}
               </Badge>
             )}
           </div>
@@ -67,7 +67,16 @@ export function ApplicantsTable({
       },
       { accessorKey: "school", header: "School", cell: ({ getValue }) => getValue<string | null>() || "—" },
       { accessorKey: "location", header: "Location" },
-      { accessorKey: "usLabel", header: "US-based", filterFn: exactFilter },
+      {
+        accessorKey: "usLabel",
+        header: "US-based",
+        filterFn: exactFilter,
+        cell: ({ row }) => (
+          <Badge variant={row.original.usBased === false ? "warning" : row.original.usBased === null ? "neutral" : "accent"}>
+            {row.original.usLabel}
+          </Badge>
+        ),
+      },
       { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
       { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },
       { accessorKey: "autoScore", header: "Auto score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },

@@ -5,7 +5,7 @@ import { activities, applicants, applications, positions, stages } from "@/db/sc
 import { dedupeApplicants, partitionImportRows } from "@/lib/csv";
 import type { MappedApplicant } from "@/lib/map-answers";
 import { evaluateRequirements } from "@/lib/scoring";
-import { upsertApplicant } from "@/server/intake";
+import { findApplicantMatch, upsertApplicant } from "@/server/intake";
 
 export type CsvImportSummary = {
   createdApplicants: number;
@@ -52,7 +52,7 @@ export async function importApplicants(input: {
       (row.positionSlug ? positionBySlug.get(row.positionSlug) : undefined) ??
       (input.defaultPositionId ? positionById.get(input.defaultPositionId) : undefined);
     if (!position) {
-      summary.errors.push(`${row.email}: no matching position.`);
+      summary.errors.push(`${rowLabel(row)}: no matching position.`);
       continue;
     }
     const stage =
@@ -73,7 +73,7 @@ export async function importApplicants(input: {
         else summary.matchedApplications += 1;
       });
     } catch (error) {
-      summary.errors.push(`${row.email}: ${error instanceof Error ? error.message : "import failed"}`);
+      summary.errors.push(`${rowLabel(row)}: ${error instanceof Error ? error.message : "import failed"}`);
     }
   }
 
@@ -89,13 +89,8 @@ async function writeRow(
     adminId: string;
   },
 ) {
-  const [prior] = await tx
-    .select({ id: applicants.id })
-    .from(applicants)
-    .where(eq(applicants.email, input.row.email!))
-    .limit(1);
-
-  const applicantId = await upsertApplicant(tx, input.row, "csv_import");
+  const prior = await findApplicantMatch(tx, input.row);
+  const applicantId = (await upsertApplicant(tx, input.row, "csv_import")).id;
   const [saved] = await tx
     .select({ usBased: applicants.usBased })
     .from(applicants)
@@ -157,4 +152,8 @@ async function writeRow(
   }
 
   return { createdApplicant: !prior, createdApplication: true };
+}
+
+function rowLabel(row: MappedApplicant) {
+  return row.email || row.name || "row";
 }

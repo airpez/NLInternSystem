@@ -1,0 +1,9 @@
+score,name,school,year_or_grad,major,based_in,us_based,key_skills,notable_work,resume_attached,why_this_score,applied_date,emails,url_1,url_2,url_3,email_text,phone
+4,Vitest Yes Person,State U,2026,CS,"Austin, TX",yes,Python,A paper,Yes (opened),Strong writing,2026-08-26,,https://a.example,,,"Hello Lee,
+this is the email.",555-0100
+2,Vitest No Person,State U,2026,CS,London,no,Python,A paper,No,Outside,2026-08-26,,,,,,
+3,Vitest Unknown Person,State U,2027,CS,Austin,unknown,Python,A paper,No (offered to send),Unclear,2026-08-27,,,,,,
+1,Vitest Blank Usa,State U,2026,CS,USA,,Python,A paper,Drive link only,US,2026-08-28,,,,,,
+4,Vitest Blank Other,State U,2026,CS,Canada,,Python,A paper,Yes (opened plus transcript),Country,2026-08-29,vitest-has-email@example.com,,,,,
+4,Vitest Yes Person,State U,2026,CS,"Austin, TX",yes,Python,A paper,Yes (opened),Strong writing,2026-08-26,,https://a.example,,,,555-0100
+4,Vitest Vague Place,State U,2026,CS,Somewhere,,Python,A paper,Yes (opened),Unclear place,2026-08-30,,,,,,

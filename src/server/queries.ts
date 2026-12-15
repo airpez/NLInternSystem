@@ -38,7 +38,7 @@ export async function listAllAdmins() {
 export type ApplicantTableRow = {
   applicationId: string;
   name: string;
-  email: string;
+  email: string | null;
   school: string | null;
   city: string | null;
   state: string | null;

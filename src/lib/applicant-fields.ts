@@ -1,5 +1,3 @@
-export type ResumeAttached = "yes" | "no" | "opened";
-
 export function parseHandScore(raw: string): { handScore: number | null; error: string | null } {
   const text = raw.trim();
   if (!text) return { handScore: null, error: null };
@@ -7,18 +5,6 @@ export function parseHandScore(raw: string): { handScore: number | null; error: 
     return { handScore: null, error: `score must be an integer from 1 to 5 (got ${text})` };
   }
   return { handScore: Number(text), error: null };
-}
-
-export function parseResumeAttached(raw: string): {
-  resumeAttached: ResumeAttached | null;
-  error: string | null;
-} {
-  const text = raw.trim().toLowerCase();
-  if (!text) return { resumeAttached: null, error: null };
-  if (text === "yes" || text === "no" || text === "opened") {
-    return { resumeAttached: text, error: null };
-  }
-  return { resumeAttached: null, error: `resume_attached must be yes, no, or opened (got ${raw.trim()})` };
 }
 
 export function parseAppliedDate(raw: string): { appliedDate: string | null; error: string | null } {
@@ -53,12 +39,31 @@ export function parseEmailList(raw: string) {
 
 export function rowFieldErrors(row: {
   handScoreError: string | null;
-  resumeAttachedError: string | null;
   appliedDateError: string | null;
 }) {
-  return [row.handScoreError, row.resumeAttachedError, row.appliedDateError].filter(
-    (issue): issue is string => Boolean(issue),
-  );
+  return [row.handScoreError, row.appliedDateError].filter((issue): issue is string => Boolean(issue));
+}
+
+export function applicantDedupeKey(row: {
+  email: string | null;
+  name: string | null;
+  appliedDate: string | null;
+}) {
+  const email = row.email?.trim().toLowerCase() ?? "";
+  if (email) return `email:${email}`;
+  const name = row.name?.trim().toLowerCase() ?? "";
+  if (!name) return null;
+  return `name:${name}|${row.appliedDate ?? ""}`;
+}
+
+export function applicantDedupeLabel(row: {
+  email: string | null;
+  name: string | null;
+  appliedDate: string | null;
+}) {
+  if (row.email?.trim()) return row.email.trim().toLowerCase();
+  const name = row.name?.trim() || "Unnamed";
+  return `${name} (${row.appliedDate ?? "no date"})`;
 }
 
 function isRealDate(iso: string) {

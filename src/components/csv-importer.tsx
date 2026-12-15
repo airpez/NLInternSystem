@@ -119,9 +119,9 @@ export function CsvImporter({
 
       {preview ? (
         <p className="text-sm text-muted">
-          {parsed.rows.length} rows, {preview.rows.length} unique emails
-          {preview.duplicateEmails.length ? `, ${preview.duplicateEmails.length} duplicate emails collapsed` : ""}
-          {preview.skipped ? `, ${preview.skipped} rows skipped for a missing name or email` : ""}
+          {parsed.rows.length} rows, {preview.rows.length} unique applicants
+          {preview.duplicateEmails.length ? `, ${preview.duplicateEmails.length} duplicate rows collapsed` : ""}
+          {preview.skipped ? `, ${preview.skipped} rows skipped for a missing name` : ""}
           {preview.errors.length ? `, ${preview.errors.length} rows with field errors` : ""}.
         </p>
       ) : null}
@@ -144,7 +144,7 @@ export function CsvImporter({
             {state.createdApplications} applications, matched {state.matchedApplications} existing applications.
           </p>
           {state.duplicateEmails.length ? (
-            <p className="mt-2 text-muted">Collapsed duplicate emails: {state.duplicateEmails.join(", ")}</p>
+            <p className="mt-2 text-muted">Collapsed duplicate rows: {state.duplicateEmails.join(", ")}</p>
           ) : null}
           {state.errors.length ? (
             <ul className="mt-2 list-disc pl-5 text-warning">

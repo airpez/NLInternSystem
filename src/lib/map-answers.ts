@@ -2,9 +2,8 @@ import {
   parseAppliedDate,
   parseEmailList,
   parseHandScore,
-  parseResumeAttached,
-  type ResumeAttached,
 } from "@/lib/applicant-fields";
+import { inferUsBased } from "@/lib/us-based";
 
 export const PROFILE_FIELDS = [
   "name",
@@ -51,6 +50,7 @@ export type MappedApplicant = {
   city: string | null;
   state: string | null;
   usBased: boolean | null;
+  usBasedProvided: "absent" | "blank" | "explicit";
   githubUrl: string | null;
   linkedinUrl: string | null;
   portfolioUrl: string | null;
@@ -64,8 +64,7 @@ export type MappedApplicant = {
   basedIn: string | null;
   keySkills: string | null;
   notableWork: string | null;
-  resumeAttached: ResumeAttached | null;
-  resumeAttachedError: string | null;
+  resumeAttached: string | null;
   whyThisScore: string | null;
   appliedDate: string | null;
   appliedDateError: string | null;
@@ -158,6 +157,7 @@ export function emptyApplicant(): MappedApplicant {
     city: null,
     state: null,
     usBased: null,
+    usBasedProvided: "absent",
     githubUrl: null,
     linkedinUrl: null,
     portfolioUrl: null,
@@ -172,7 +172,6 @@ export function emptyApplicant(): MappedApplicant {
     keySkills: null,
     notableWork: null,
     resumeAttached: null,
-    resumeAttachedError: null,
     whyThisScore: null,
     appliedDate: null,
     appliedDateError: null,
@@ -194,8 +193,16 @@ export function applyFieldValue(target: MappedApplicant, field: string, value: u
     return;
   }
   if (field === "us_based") {
-    target.usBased = parseUsBased(value);
+    const raw = typeof value === "string" ? value.trim() : textValue(value) ?? "";
     target.answers.us_based = value;
+    if (!raw) {
+      target.usBased = null;
+      target.usBasedProvided = "blank";
+      return;
+    }
+    const normalized = raw.toLowerCase();
+    target.usBasedProvided = "explicit";
+    target.usBased = normalized === "unknown" ? null : parseUsBased(raw);
     return;
   }
   if (field === "city_state") {
@@ -250,12 +257,9 @@ export function applyFieldValue(target: MappedApplicant, field: string, value: u
     case "notable_work":
       target.notableWork = text;
       break;
-    case "resume_attached": {
-      const parsed = parseResumeAttached(typeof value === "string" ? value : text ?? "");
-      target.resumeAttached = parsed.resumeAttached;
-      target.resumeAttachedError = parsed.error;
-      return;
-    }
+    case "resume_attached":
+      target.resumeAttached = typeof value === "string" && value.trim() ? value.trim() : text;
+      break;
     case "why_this_score":
       target.whyThisScore = text;
       break;
@@ -326,6 +330,13 @@ export function applyFieldValue(target: MappedApplicant, field: string, value: u
   }
 }
 
+export function finalizeApplicant(target: MappedApplicant) {
+  if (target.usBasedProvided === "blank") {
+    target.usBased = inferUsBased(target.basedIn);
+  }
+  return target;
+}
+
 export function mapFieldMap(input: {
   fieldMap: Record<string, string>;
   data: Record<string, unknown>;
@@ -344,5 +355,5 @@ export function mapFieldMap(input: {
     const text = textValue(hidden);
     if (text) target.positionSlug = text;
   }
-  return target;
+  return finalizeApplicant(target);
 }
