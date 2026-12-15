@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ApplicantsTable } from "@/components/applicants-table";
+import { FormbricksHelp } from "@/components/formbricks-help";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -55,7 +56,10 @@ async function PositionContent({
       {query.error === "scoring" ? <p className="text-sm text-warning">Scoring config must be a JSON object.</p> : null}
       <Card className="p-4">
         <h2 className="font-semibold">Formbricks</h2>
-        <p className="mt-1 text-sm text-muted">
+        <div className="mt-3">
+          <FormbricksHelp />
+        </div>
+        <p className="mt-3 text-sm text-muted">
           Map each question id or question code to an applicant field. Leave scoring config empty to keep the default US-based flag.
         </p>
         <form action={save} className="mt-4 grid gap-3">
