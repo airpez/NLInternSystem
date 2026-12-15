@@ -21,7 +21,7 @@ async function StagesContent({ searchParams }: { searchParams: Promise<{ error?:
     <div className="space-y-5">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Stages</h1>
-        <p className="mt-1 text-sm text-muted">New, Screening, Task sent, Interview, Offer, Hired, plus Declined, Withdrawn, and On hold.</p>
+        <p className="mt-1 text-sm text-muted">New, Screening, Task sent, Interview, Offer, Hired, Declined, Rejected, Withdrawn, and On hold. Changing a stage is manual.</p>
       </header>
       {params.error === "in-use" ? (
         <p className="text-sm text-warning">That stage still has applications, so it stays.</p>

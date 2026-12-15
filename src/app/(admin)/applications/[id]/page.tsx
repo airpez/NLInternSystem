@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ApplicantDocuments } from "@/components/applicant-documents";
+import { StageTimeline } from "@/components/stage-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -184,6 +185,7 @@ async function ApplicationContent({
         <div className="space-y-4">
           <Card className="space-y-3 p-4">
             <h2 className="font-semibold">Stage</h2>
+            <StageTimeline stageKey={stage.key} history={timeline} />
             <form action={changeStageAction.bind(null, application.id)} className="space-y-2">
               <select className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm" name="stageId" defaultValue={application.stageId}>
                 {stageList.map((item) => (
