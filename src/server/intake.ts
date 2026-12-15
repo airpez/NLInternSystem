@@ -3,8 +3,10 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DatabaseTransaction } from "@/db";
 import { getDb } from "@/db";
 import { activities, applicants, applications, positions, stages } from "@/db/schema";
+import { validateApplicantUpload } from "@/lib/documents";
 import { mapFieldMap, type MappedApplicant } from "@/lib/map-answers";
 import { downloadResume, extractResumeText, sanitizeFilename } from "@/lib/resume";
+import { insertApplicantDocument } from "@/server/document-storage";
 import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeFireEmailEvent } from "@/server/email";
@@ -73,7 +75,7 @@ export async function processIntake(
         const position = await findPositionForPayload(tx, payload, null);
         if (position) {
           const mapped = mapFieldMap({ fieldMap: position.fieldMap ?? {}, data: answers, dataByQuestionCode: byCode });
-          await copyResume(tx, deps, existing[0].applicantId, mapped);
+          await copyResume(tx, deps, existing[0].applicantId, existing[0].id, mapped);
         }
       }
       return {
@@ -176,7 +178,7 @@ export async function processIntake(
       metadata: { responseId, surveyId },
     });
 
-    await copyResume(tx, deps, applicantId, mapped);
+    await copyResume(tx, deps, applicantId, applicationId, mapped);
     return { ok: true as const, duplicate: false, applicationId, applicantId };
   });
 
@@ -328,23 +330,83 @@ async function copyResume(
   tx: DatabaseTransaction,
   deps: IntakeDeps,
   applicantId: string,
+  applicationId: string,
   mapped: MappedApplicant,
 ) {
-  const url = mapped.resumeUrls[0];
-  if (!url) return;
-  try {
-    const file = await deps.download(url);
-    const filename = sanitizeFilename(file.filename);
-    const path = `applicants/${applicantId}/${filename}`;
-    await deps.upload(path, file.bytes, file.contentType);
-    const text = await extractResumeText(filename, file.bytes);
-    await tx
-      .update(applicants)
-      .set({ resumePath: path, resumeFilename: filename, resumeText: text || null })
-      .where(eq(applicants.id, applicantId));
-  } catch (error) {
-    console.error("Resume copy failed", error);
+  for (const url of mapped.resumeUrls) {
+    try {
+      const file = await deps.download(url);
+      const checked = validateApplicantUpload({
+        filename: file.filename,
+        declaredMime: file.contentType,
+        bytes: file.bytes,
+        docType: "resume",
+      });
+      if (!checked.ok) {
+        await recordDocumentActivity(tx, applicationId, `Resume file was not saved. ${checked.error}`);
+        continue;
+      }
+      const filename = sanitizeFilename(checked.filename);
+      const path = `applicants/${applicantId}/${filename}`;
+      await deps.upload(path, file.bytes, checked.mimeType);
+      const text = await extractResumeText(filename, file.bytes);
+      await tx
+        .update(applicants)
+        .set({ resumePath: path, resumeFilename: filename, resumeText: text || null })
+        .where(eq(applicants.id, applicantId));
+      await tx.execute(sql`savepoint applicant_document`);
+      try {
+        await insertApplicantDocument(tx, {
+          applicantId,
+          filename,
+          mimeType: checked.mimeType,
+          bytes: file.bytes,
+          docType: "resume",
+          source: "formbricks",
+          uploadedBy: null,
+          extractedText: text || null,
+        });
+        await tx.execute(sql`release savepoint applicant_document`);
+      } catch (error) {
+        await tx.execute(sql`rollback to savepoint applicant_document`);
+        console.error("Applicant document copy failed");
+        await recordDocumentActivity(
+          tx,
+          applicationId,
+          `The resume file could not be stored with the applicant documents. ${safeError(error)}`,
+        );
+      }
+    } catch (error) {
+      console.error("Resume copy failed");
+      await recordDocumentActivity(
+        tx,
+        applicationId,
+        `Resume file could not be downloaded. The applicant was kept. ${safeError(error)}`,
+      );
+    }
   }
+}
+
+async function recordDocumentActivity(tx: DatabaseTransaction, applicationId: string, body: string) {
+  await tx.execute(sql`savepoint document_log`);
+  try {
+    await tx.insert(activities).values({
+      applicationId,
+      actor: "system",
+      type: "document",
+      body,
+    });
+    await tx.execute(sql`release savepoint document_log`);
+  } catch {
+    await tx.execute(sql`rollback to savepoint document_log`);
+    console.error("Could not log the document activity");
+  }
+}
+
+function safeError(error: unknown) {
+  const message = error instanceof Error ? error.message : "Something went wrong.";
+  if (/service_role|eyJ|supabase/i.test(message)) return "Storage request failed.";
+  return message.slice(0, 180);
 }
 
 export class IntakeError extends Error {

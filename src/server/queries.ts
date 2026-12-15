@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import {
   activities,
   admins,
+  applicantDocuments,
   applicants,
   applications,
   emailRules,
@@ -209,6 +210,19 @@ export async function getApplicationDetail(id: string) {
     .limit(1);
   if (!row) return null;
 
+  const documents = await db
+    .select({
+      id: applicantDocuments.id,
+      fileName: applicantDocuments.fileName,
+      mimeType: applicantDocuments.mimeType,
+      sizeBytes: applicantDocuments.sizeBytes,
+      docType: applicantDocuments.docType,
+      createdAt: applicantDocuments.createdAt,
+    })
+    .from(applicantDocuments)
+    .where(eq(applicantDocuments.applicantId, row.applicant.id))
+    .orderBy(desc(applicantDocuments.createdAt));
+
   const timeline = await db
     .select({
       id: activities.id,
@@ -235,5 +249,6 @@ export async function getApplicationDetail(id: string) {
     ...row,
     daysInStage: Math.max(0, Number(days?.daysInStage) || 0),
     timeline,
+    documents,
   };
 }

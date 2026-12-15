@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { ApplicantDocuments } from "@/components/applicant-documents";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,16 +11,29 @@ import { addNoteAction, assignOwnerAction, changeStageAction } from "@/server/ac
 import { getApplicationDetail, listActiveAdmins, listStages } from "@/server/queries";
 import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedLabel } from "@/lib/utils";
 
-export default function ApplicationPage({ params }: { params: Promise<{ id: string }> }) {
+export default function ApplicationPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ documentError?: string }>;
+}) {
   return (
     <Suspense fallback={<p className="text-sm text-muted">Loading applicant…</p>}>
-      <ApplicationContent params={params} />
+      <ApplicationContent params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function ApplicationContent({ params }: { params: Promise<{ id: string }> }) {
+async function ApplicationContent({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ documentError?: string }>;
+}) {
   const { id } = await params;
+  const query = await searchParams;
   const detail = await getApplicationDetail(id);
   if (!detail) notFound();
   const [stageList, adminList] = await Promise.all([listStages(), listActiveAdmins()]);
@@ -123,6 +137,20 @@ async function ApplicationContent({ params }: { params: Promise<{ id: string }> 
                 {applicant.resumeText.slice(0, 4000)}
               </pre>
             ) : null}
+          </Card>
+
+          <Card className="p-4">
+            <h2 className="font-semibold">Documents</h2>
+            <div className="mt-3">
+              <ApplicantDocuments
+                applicationId={application.id}
+                deleteError={query.documentError === "delete"}
+                documents={detail.documents.map((document) => ({
+                  ...document,
+                  createdAt: document.createdAt.toISOString(),
+                }))}
+              />
+            </div>
           </Card>
 
           <Card className="p-4">
