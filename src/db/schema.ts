@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   date,
   index,
@@ -144,6 +145,26 @@ export const applications = pgTable(
   ],
 );
 
+export const applicantDocuments = pgTable(
+  "applicant_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicantId: uuid("applicant_id")
+      .notNull()
+      .references(() => applicants.id, { onDelete: "cascade" }),
+    filePath: text("file_path").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    docType: text("doc_type").notNull(),
+    source: text("source").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => admins.id, { onDelete: "set null" }),
+    extractedText: text("extracted_text"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("applicant_documents_applicant_id_idx").on(table.applicantId)],
+);
+
 export const scorecards = pgTable("scorecards", {
   id: uuid("id").primaryKey().defaultRandom(),
   applicationId: uuid("application_id")
@@ -214,6 +235,7 @@ export const schema = {
   tracks,
   positions,
   applicants,
+  applicantDocuments,
   applications,
   scorecards,
   activities,

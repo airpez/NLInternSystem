@@ -61,7 +61,12 @@ The Supabase project is `ydmslwqghbquqrmsigye` (`https://ydmslwqghbquqrmsigye.su
 
 7. **Email provider, later.** Leave `EMAIL_PROVIDER`, `RESEND_API_KEY`, `POSTMARK_SERVER_TOKEN`, and `SMTP_URL` empty. `sendEmail()` records an EmailLog row with status `skipped` and does not send. Templates exist and are inactive. Decision email is never sent automatically.
 
-The private `resumes` bucket is declared in `supabase/config.toml` (the integration deploys that on production) and inserted by the second migration if it is not already there. Resumes are not public. Admins download them through a short-lived signed URL.
+The private `resumes` bucket is declared in `supabase/config.toml` (the integration deploys that on production) and inserted by the second migration if it is not already there. Resumes are not public. Admins download them through a short-lived signed URL. Applicant documents use a second private bucket, `applicant-documents`. Paste `supabase/migrations/20261215210000_applicant_documents.sql` into the SQL editor before use. To load the shared resume folder after that, see `docs/applicant-documents.md`:
+
+```bash
+npm run import:documents -- --dir /workspace/nl-intern-prog/internal/applicants --dry-run
+npm run import:documents -- --dir /workspace/nl-intern-prog/internal/applicants
+```
 
 ## Assumptions
 
