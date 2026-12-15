@@ -1,14 +1,15 @@
 "use server";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getDb } from "@/db";
-import { activities, admins, applicants, applications, positions, stages } from "@/db/schema";
+import { activities, admins, applicants, applications, positions, stages, tracks } from "@/db/schema";
 import { isNextLayerEmail, normalizeEmail } from "@/lib/access";
 import { mapCsvRows, parseCsv } from "@/lib/csv";
 import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
+import { prepareTrack } from "@/lib/tracks";
 import { slugify } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/server/auth";
@@ -317,12 +318,61 @@ async function recalculatePosition(positionId: string) {
   }
 }
 
+export async function addTrackAction(formData: FormData) {
+  await requireAdmin();
+  const prepared = prepareTrack(String(formData.get("name") ?? ""));
+  if (!prepared.ok) redirect("/settings/tracks?error=invalid");
+  const db = getDb();
+  const [existing] = await db.select({ id: tracks.id }).from(tracks).where(eq(tracks.slug, prepared.slug)).limit(1);
+  if (existing) redirect("/settings/tracks?error=exists");
+  const [last] = await db.select({ sortOrder: tracks.sortOrder }).from(tracks).orderBy(desc(tracks.sortOrder)).limit(1);
+  await db.insert(tracks).values({
+    slug: prepared.slug,
+    name: prepared.name,
+    sortOrder: (last?.sortOrder ?? 0) + 10,
+    active: true,
+  });
+  revalidatePath("/settings/tracks");
+  revalidatePath("/positions");
+  redirect("/settings/tracks");
+}
+
+export async function renameTrackAction(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const name = String(formData.get("name") ?? "").trim().replace(/\s+/g, " ");
+  if (!id || !name) redirect("/settings/tracks?error=invalid");
+  await getDb().update(tracks).set({ name }).where(eq(tracks.id, id));
+  revalidatePath("/settings/tracks");
+  revalidatePath("/positions");
+  redirect("/settings/tracks");
+}
+
+export async function toggleTrackAction(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const db = getDb();
+  const [track] = await db.select().from(tracks).where(eq(tracks.id, id)).limit(1);
+  if (!track) redirect("/settings/tracks");
+  await db.update(tracks).set({ active: !track.active }).where(eq(tracks.id, id));
+  revalidatePath("/settings/tracks");
+  revalidatePath("/positions");
+  redirect("/settings/tracks");
+}
+
 export async function createPositionAction(formData: FormData) {
   const admin = await requireAdmin();
   const title = String(formData.get("title") ?? "").trim();
   const track = String(formData.get("track") ?? "");
   const slug = slugify(String(formData.get("slug") ?? title));
-  if (!title || (track !== "consulting" && track !== "software_factory") || !slug) {
+  const [activeTrack] = track
+    ? await getDb()
+        .select({ slug: tracks.slug })
+        .from(tracks)
+        .where(and(eq(tracks.slug, track), eq(tracks.active, true)))
+        .limit(1)
+    : [];
+  if (!title || !activeTrack || !slug) {
     redirect("/positions?error=invalid");
   }
   await getDb().insert(positions).values({

@@ -11,6 +11,7 @@ import { dedupeApplicants, mapCsvRows, parseCsv, suggestField } from "@/lib/csv"
 import { emailDeliveryPlan } from "@/lib/email";
 import { mapFieldMap, parseUsBased } from "@/lib/map-answers";
 import { evaluateRequirements } from "@/lib/scoring";
+import { isActiveTrackSlug, prepareTrack, trackLabel } from "@/lib/tracks";
 import { signWebhook, verifyFormbricksWebhook } from "@/lib/webhook";
 
 const SECRET = "whsec_bG9jYWwtZGV2LW9ubHktbm90LWEtcmVhbC1zZWNyZXQ=";
@@ -54,6 +55,22 @@ describe("allowlist", () => {
         host: "localhost:3000",
       }),
     ).toBe(false);
+  });
+});
+
+describe("tracks", () => {
+  it("builds a stable slug from the display name and keeps unknown slugs readable", () => {
+    expect(prepareTrack("  Software   factory ")).toEqual({
+      ok: true,
+      name: "Software factory",
+      slug: "software-factory",
+    });
+    expect(prepareTrack("Consulting")).toEqual({ ok: true, name: "Consulting", slug: "consulting" });
+    expect(prepareTrack("   ").ok).toBe(false);
+    expect(trackLabel("software_factory", "Software factory")).toBe("Software factory");
+    expect(trackLabel("software_factory", null)).toBe("software factory");
+    expect(isActiveTrackSlug("consulting", ["consulting"])).toBe(true);
+    expect(isActiveTrackSlug("software_factory", ["consulting"])).toBe(false);
   });
 });
 

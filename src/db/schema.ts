@@ -36,11 +36,23 @@ export const stages = pgTable("stages", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const tracks = pgTable("tracks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const positions = pgTable("positions", {
   id: uuid("id").primaryKey().defaultRandom(),
   slug: text("slug").notNull().unique(),
   title: text("title").notNull(),
-  track: text("track").notNull(),
+  track: text("track")
+    .notNull()
+    .references(() => tracks.slug),
   description: text("description").notNull().default(""),
   locationNote: text("location_note"),
   startDate: date("start_date"),
@@ -172,6 +184,7 @@ export const emailLogs = pgTable("email_logs", {
 export const schema = {
   admins,
   stages,
+  tracks,
   positions,
   applicants,
   applications,

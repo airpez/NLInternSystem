@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { trackLabel } from "@/lib/tracks";
 import { createPositionAction } from "@/server/actions";
-import { listPositions } from "@/server/queries";
+import { listActiveTracks, listPositions } from "@/server/queries";
 
 export default function PositionsPage({
   searchParams,
@@ -22,7 +23,7 @@ export default function PositionsPage({
 
 async function PositionsContent({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const params = await searchParams;
-  const positions = await listPositions();
+  const [positions, activeTracks] = await Promise.all([listPositions(), listActiveTracks()]);
   return (
     <div className="space-y-6">
       <header>
@@ -33,7 +34,7 @@ async function PositionsContent({ searchParams }: { searchParams: Promise<{ erro
       <div className="grid gap-4 lg:grid-cols-3">
         {positions.map((position) => (
           <Card key={position.id} className="p-4">
-            <p className="text-xs tracking-wide text-muted uppercase">{position.track.replaceAll("_", " ")}</p>
+            <p className="text-xs tracking-wide text-muted uppercase">{trackLabel(position.track, position.trackName)}</p>
             <h2 className="mt-1 text-lg font-semibold">
               <Link className="hover:underline" href={`/positions/${position.slug}`}>
                 {position.title}
@@ -66,8 +67,12 @@ async function PositionsContent({ searchParams }: { searchParams: Promise<{ erro
           <label className="block">
             <Label>Track</Label>
             <select className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm" name="track" required>
-              <option value="software_factory">Software factory</option>
-              <option value="consulting">Consulting</option>
+              {activeTracks.length === 0 ? <option value="">No active tracks</option> : null}
+              {activeTracks.map((item) => (
+                <option key={item.id} value={item.slug}>
+                  {item.name}
+                </option>
+              ))}
             </select>
           </label>
           <div className="md:col-span-4">

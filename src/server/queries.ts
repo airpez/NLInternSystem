@@ -1,7 +1,7 @@
 import { asc, desc, eq, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
-import { activities, admins, applicants, applications, positions, stages } from "@/db/schema";
+import { activities, admins, applicants, applications, positions, stages, tracks } from "@/db/schema";
 import { normalizeEmail } from "@/lib/access";
 
 export async function findAdminByEmail(email: string) {
@@ -92,14 +92,56 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
   }));
 }
 
+export async function listTracks() {
+  return getDb().select().from(tracks).orderBy(asc(tracks.sortOrder), asc(tracks.name));
+}
+
+export async function listActiveTracks() {
+  return getDb()
+    .select()
+    .from(tracks)
+    .where(eq(tracks.active, true))
+    .orderBy(asc(tracks.sortOrder), asc(tracks.name));
+}
+
 export async function getPositionBySlug(slug: string) {
-  const [position] = await getDb().select().from(positions).where(eq(positions.slug, slug)).limit(1);
+  const [position] = await getDb()
+    .select({
+      id: positions.id,
+      slug: positions.slug,
+      title: positions.title,
+      track: positions.track,
+      trackName: tracks.name,
+      description: positions.description,
+      locationNote: positions.locationNote,
+      startDate: positions.startDate,
+      length: positions.length,
+      status: positions.status,
+      formbricksFormId: positions.formbricksFormId,
+      publicUrl: positions.publicUrl,
+      fieldMap: positions.fieldMap,
+      scoringConfig: positions.scoringConfig,
+      createdBy: positions.createdBy,
+      createdAt: positions.createdAt,
+      updatedAt: positions.updatedAt,
+    })
+    .from(positions)
+    .leftJoin(tracks, eq(positions.track, tracks.slug))
+    .where(eq(positions.slug, slug))
+    .limit(1);
   return position ?? null;
 }
 
 export async function listPositions() {
   const db = getDb();
-  const positionRows = await db.select().from(positions).orderBy(asc(positions.title));
+  const positionRows = await db
+    .select({
+      position: positions,
+      trackName: tracks.name,
+    })
+    .from(positions)
+    .leftJoin(tracks, eq(positions.track, tracks.slug))
+    .orderBy(asc(positions.title));
   const counts = await db
     .select({
       positionId: applications.positionId,
@@ -109,8 +151,9 @@ export async function listPositions() {
   for (const row of counts) {
     totals.set(row.positionId, (totals.get(row.positionId) ?? 0) + 1);
   }
-  return positionRows.map((position) => ({
+  return positionRows.map(({ position, trackName }) => ({
     ...position,
+    trackName,
     applicantCount: totals.get(position.id) ?? 0,
   }));
 }
