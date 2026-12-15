@@ -6,6 +6,8 @@ This repository covers the foundation, the CRM table and detail pages, CSV impor
 
 ## Local development
 
+Node 22 (`nvm use` reads `.nvmrc`).
+
 ```bash
 npm install
 supabase start
