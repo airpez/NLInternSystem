@@ -13,6 +13,7 @@ import { prepareTrack } from "@/lib/tracks";
 import { slugify } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/server/auth";
+import { safeFireEmailEvent } from "@/server/email";
 import { importApplicants, type CsvImportSummary } from "@/server/csv-import";
 
 export async function signOutAction() {
@@ -55,6 +56,7 @@ export async function changeStageAction(applicationId: string, formData: FormDat
     type: "stage_change",
     body: `Stage changed from ${current.label} to ${next.label}.`,
   });
+  await safeFireEmailEvent("stage_entered", applicationId, admin.id);
   revalidatePath("/applicants");
   revalidatePath(`/positions/${current.positionSlug}`);
   revalidatePath(`/applications/${applicationId}`);

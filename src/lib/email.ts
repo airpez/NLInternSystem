@@ -1,15 +1,67 @@
-import { emailLogs } from "@/db/schema";
-import { getDb } from "@/db";
+export const MERGE_FIELDS = [
+  "applicant_name",
+  "position_title",
+  "track_name",
+  "first_name",
+  "stage",
+  "owner_name",
+] as const;
 
-export type EmailStatus = "skipped" | "sent" | "failed";
+export type MergeField = (typeof MERGE_FIELDS)[number];
+
+export const SAMPLE_MERGE_VALUES: Record<MergeField, string> = {
+  applicant_name: "Sample Applicant",
+  position_title: "Software Factory Intern",
+  track_name: "Software factory",
+  first_name: "Sample",
+  stage: "New",
+  owner_name: "Sample Admin",
+};
+
+export type EmailEvent = "form_submitted" | "stage_entered" | "manual";
+
+export type EmailRuleMatch = {
+  active: boolean;
+  event: EmailEvent;
+  stageId: string | null;
+  trackSlug: string | null;
+};
+
+export type EmailMatchContext = {
+  event: EmailEvent;
+  stageId: string | null;
+  trackSlug: string | null;
+};
+
+export function renderTemplate(template: string, values: Record<string, string | null | undefined>) {
+  return template.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (match, rawKey: string) => {
+    const key = rawKey.toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(values, key)) return match;
+    const value = values[key];
+    return value == null || value === "" ? match : value;
+  });
+}
+
+export function firstNameFrom(fullName: string) {
+  const first = fullName.trim().split(/\s+/)[0];
+  return first || fullName.trim();
+}
+
+export function ruleMatches(rule: EmailRuleMatch, context: EmailMatchContext) {
+  if (!rule.active) return false;
+  if (rule.event !== context.event) return false;
+  if (rule.event === "stage_entered" && rule.stageId !== context.stageId) return false;
+  if (rule.trackSlug && rule.trackSlug !== context.trackSlug) return false;
+  return true;
+}
 
 export function emailDeliveryPlan(provider: string | undefined): {
-  status: Exclude<EmailStatus, "sent">;
+  status: "skipped_no_provider" | "failed";
   error: string;
 } {
   if (!provider) {
     return {
-      status: "skipped",
+      status: "skipped_no_provider",
       error: "Email sending is off until EMAIL_PROVIDER is configured.",
     };
   }
@@ -17,33 +69,4 @@ export function emailDeliveryPlan(provider: string | undefined): {
     status: "failed",
     error: `Email provider "${provider}" is not implemented. Sending stays off.`,
   };
-}
-
-/**
- * Provider adapter. With EMAIL_PROVIDER unset this writes an EmailLog row and sends nothing.
- * Decision mail is never called automatically.
- */
-export async function sendEmail(input: {
-  to: string;
-  templateKey: string;
-  subject: string;
-  body: string;
-  applicationId?: string | null;
-  adminId?: string | null;
-}) {
-  const plan = emailDeliveryPlan(process.env.EMAIL_PROVIDER);
-  const [log] = await getDb()
-    .insert(emailLogs)
-    .values({
-      applicationId: input.applicationId ?? null,
-      adminId: input.adminId ?? null,
-      templateKey: input.templateKey,
-      toAddress: input.to,
-      status: plan.status,
-      error: plan.error,
-      sentAt: null,
-    })
-    .returning({ id: emailLogs.id });
-
-  return { status: plan.status, logId: log.id, error: plan.error };
 }

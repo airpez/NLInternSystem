@@ -1,7 +1,17 @@
 import { asc, desc, eq, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
-import { activities, admins, applicants, applications, positions, stages, tracks } from "@/db/schema";
+import {
+  activities,
+  admins,
+  applicants,
+  applications,
+  emailRules,
+  emailTemplates,
+  positions,
+  stages,
+  tracks,
+} from "@/db/schema";
 import { normalizeEmail } from "@/lib/access";
 
 export async function findAdminByEmail(email: string) {
@@ -89,6 +99,28 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
     lastActivityAt: row.lastActivityAt.toISOString(),
     daysInStage: Math.max(0, Number(row.daysInStage) || 0),
     reasons: row.reasons ?? [],
+  }));
+}
+
+export async function listEmailSettings() {
+  const db = getDb();
+  const templateRows = await db.select().from(emailTemplates).orderBy(asc(emailTemplates.key));
+  const ruleRows = await db
+    .select({
+      id: emailRules.id,
+      templateId: emailRules.templateId,
+      event: emailRules.event,
+      stageId: emailRules.stageId,
+      trackSlug: emailRules.trackSlug,
+      active: emailRules.active,
+      stageLabel: stages.label,
+    })
+    .from(emailRules)
+    .leftJoin(stages, eq(emailRules.stageId, stages.id))
+    .orderBy(asc(emailRules.event));
+  return templateRows.map((template) => ({
+    ...template,
+    rules: ruleRows.filter((rule) => rule.templateId === template.id),
   }));
 }
 
