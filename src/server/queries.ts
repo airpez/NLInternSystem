@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, notInArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import {
@@ -19,7 +19,9 @@ import { normalizeEmail } from "@/lib/access";
 import { listScoreView, type ListScoreKind } from "@/lib/list-score";
 import type { RubricRules } from "@/lib/rubric";
 import { readSnapshot } from "@/lib/rubric-score";
-import { isInProcess, sortInProcess, TERMINAL_STAGE_KEYS } from "@/lib/in-process";
+import { isHighScore } from "@/lib/dashboard";
+import { IN_PROCESS_STAGE_KEYS, inProcessStageLabel, isInProcess, sortInProcess } from "@/lib/in-process";
+import { readNotifyThresholds } from "@/server/notify-threshold";
 
 export async function findAdminByEmail(email: string) {
   const [admin] = await getDb()
@@ -74,12 +76,16 @@ export type ApplicantTableRow = {
   positionTitle: string;
   positionSlug: string;
   positionId: string;
+  stageKey: string;
+  createdAt: string;
+  meetsHighScore: boolean;
 };
 
 export async function listApplications(positionSlug?: string): Promise<ApplicantTableRow[]> {
   const db = getDb();
   const filters = positionSlug ? eq(positions.slug, positionSlug) : undefined;
   const scoring = await scoringLookup();
+  const thresholds = await readNotifyThresholds();
   const rows = await db
     .select({
       applicationId: applications.id,
@@ -91,6 +97,7 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
       basedIn: applicants.basedIn,
       usBased: applicants.usBased,
       stage: stages.label,
+      stageKey: stages.key,
       stageId: stages.id,
       owner: admins.name,
       ownerId: applications.ownerAdminId,
@@ -101,6 +108,7 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
       appliedDate: applicants.appliedDate,
       scoreBreakdown: applications.scoreBreakdown,
       lastActivityAt: applications.lastActivityAt,
+      createdAt: applications.createdAt,
       daysInStage: sql<number>`floor(extract(epoch from (now() - ${applications.stageEnteredAt})) / 86400)::int`,
       meetsRequirements: applications.meetsRequirements,
       reasons: applications.requirementReasons,
@@ -129,6 +137,9 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
       missingFactors: score.missing,
       rubricId: scoring.rubricIds.get(row.positionId) ?? null,
       tieBreak: snapshot?.tieBreak ?? [],
+      stageKey: row.stageKey,
+      createdAt: row.createdAt.toISOString(),
+      meetsHighScore: isHighScore(score.sortTotal, thresholds.get(row.positionId)),
       lastActivityAt: row.lastActivityAt.toISOString(),
       daysInStage: Math.max(0, Number(row.daysInStage) || 0),
       reasons: row.reasons ?? [],
@@ -152,7 +163,6 @@ export async function listInProcess() {
       nextStepDue: applicants.nextStepDue,
       totalScore: applications.totalScore,
       scoreBreakdown: applications.scoreBreakdown,
-      meetsRequirements: applications.meetsRequirements,
       usBased: applicants.usBased,
       daysInStage: sql<number>`floor(extract(epoch from (now() - coalesce((select max(created_at) from activities where application_id = ${applications.id} and type = 'stage_change'), ${applications.createdAt}))) / 86400)::int`,
     })
@@ -161,7 +171,7 @@ export async function listInProcess() {
     .innerJoin(positions, eq(applications.positionId, positions.id))
     .innerJoin(stages, eq(applications.stageId, stages.id))
     .leftJoin(admins, eq(applications.ownerAdminId, admins.id))
-    .where(and(eq(applications.meetsRequirements, true), eq(applicants.usBased, true), notInArray(stages.key, [...TERMINAL_STAGE_KEYS])));
+    .where(inArray(stages.key, [...IN_PROCESS_STAGE_KEYS]));
 
   return sortInProcess(
     rows.filter((row) => isInProcess(row)).map((row) => {
@@ -172,8 +182,9 @@ export async function listInProcess() {
         name: row.name,
         positionTitle: row.positionTitle,
         positionSlug: row.positionSlug,
-        stage: row.stage,
+        stage: inProcessStageLabel(row.stageKey, row.stage),
         stageKey: row.stageKey,
+        usBased: row.usBased,
         owner: row.owner,
         nextStep: row.nextStep,
         nextStepDue: row.nextStepDue,

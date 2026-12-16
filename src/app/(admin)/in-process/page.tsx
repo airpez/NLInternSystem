@@ -21,7 +21,7 @@ async function InProcessContent() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">In Process</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted">
-          US-based applicants who meet requirements and are not hired, declined, rejected, or withdrawn. On hold stays here.
+          Applicants in Screening, Communication sent, Interview, or Offer.
         </p>
       </header>
       <InProcessTable

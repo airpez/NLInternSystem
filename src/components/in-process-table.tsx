@@ -5,7 +5,8 @@ import { useMemo, useState } from "react";
 
 import { ScoreCell } from "@/components/score-ai-button";
 import { Badge } from "@/components/ui/badge";
-import { displayNextStep, isOverdue, todayInNewYork } from "@/lib/in-process";
+import { displayNextStep, IN_PROCESS_STAGE_OPTIONS, isOverdue, todayInNewYork } from "@/lib/in-process";
+import { locationFlag } from "@/lib/utils";
 import { compareListScore, scoreButtonReason, type ListScoreKind } from "@/lib/list-score";
 import { ownerFilterOptions } from "@/lib/owners";
 
@@ -16,6 +17,7 @@ export type InProcessRow = {
   positionSlug: string;
   stage: string;
   stageKey: string;
+  usBased: boolean | null;
   owner: string | null;
   nextStep: string | null;
   nextStepDue: string | null;
@@ -46,7 +48,7 @@ export function InProcessTable({
   const [owner, setOwner] = useState("");
   const [highestFirst, setHighestFirst] = useState<boolean | null>(null);
   const positions = useMemo(() => unique(rows.map((row) => row.positionTitle)), [rows]);
-  const stages = useMemo(() => unique(rows.map((row) => row.stage)), [rows]);
+  const stages = [...IN_PROCESS_STAGE_OPTIONS];
   const owners = ownerFilterOptions(admins.map((admin) => admin.name));
   const visible = rows.filter((row) => {
     if (position && row.positionTitle !== position) return false;
@@ -67,7 +69,7 @@ export function InProcessTable({
         <Filter label="Stage" value={stage} onChange={setStage} options={stages} />
         <Filter label="Owner" value={owner} onChange={setOwner} options={owners} />
       </div>
-      <p className="text-sm text-muted">{visible.length} in process. Unknown and non-US applicants stay on the Applicants list.</p>
+      <p className="text-sm text-muted">{visible.length} in process.</p>
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full min-w-[900px] border-collapse text-left text-sm">
           <thead className="bg-[#f7f3ea] text-xs tracking-wide text-muted uppercase">
@@ -95,10 +97,14 @@ export function InProcessTable({
             ) : (
               shown.map((row) => {
                 const overdue = isOverdue(row.nextStepDue, today);
+                const flag = locationFlag(row.usBased);
                 return (
                   <tr key={row.applicationId} className={`border-t border-border ${overdue ? "bg-[#f8ebe3]" : ""}`}>
                     <td className="px-3 py-3">
-                      <Link className="font-medium underline" href={`/applications/${row.applicationId}`}>{row.name}</Link>
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        <Link className="font-medium underline" href={`/applications/${row.applicationId}`}>{row.name}</Link>
+                        {flag ? <Badge variant={flag.variant}>{flag.label}</Badge> : null}
+                      </span>
                     </td>
                     <td className="px-3 py-3">
                       <Link className="hover:underline" href={`/positions/${row.positionSlug}`}>{row.positionTitle}</Link>

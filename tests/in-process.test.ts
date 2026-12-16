@@ -15,16 +15,17 @@ describe("in process", () => {
     expect(displayNextStep("hired", null)).toBe("—");
   });
 
-  it("keeps US applicants in an open stage and leaves everyone else out of this view", () => {
-    expect(isInProcess({ meetsRequirements: true, usBased: true, stageKey: "interview" })).toBe(true);
-    expect(isInProcess({ meetsRequirements: true, usBased: true, stageKey: "on_hold" })).toBe(true);
-    expect(isInProcess({ meetsRequirements: true, usBased: false, stageKey: "new" })).toBe(false);
-    expect(isInProcess({ meetsRequirements: true, usBased: null, stageKey: "new" })).toBe(false);
-    expect(isInProcess({ meetsRequirements: false, usBased: true, stageKey: "new" })).toBe(false);
-    expect(isInProcess({ meetsRequirements: true, usBased: true, stageKey: "hired" })).toBe(false);
-    expect(isInProcess({ meetsRequirements: true, usBased: true, stageKey: "rejected" })).toBe(false);
-    expect(isInProcess({ meetsRequirements: true, usBased: true, stageKey: "withdrawn" })).toBe(false);
-    expect(isInProcess({ meetsRequirements: true, usBased: true, stageKey: "declined" })).toBe(false);
+  it("includes screening through offer, including non-US applicants, and leaves the other stages out", () => {
+    expect(isInProcess({ stageKey: "screening" })).toBe(true);
+    expect(isInProcess({ stageKey: "task_sent" })).toBe(true);
+    expect(isInProcess({ stageKey: "interview" })).toBe(true);
+    expect(isInProcess({ stageKey: "offer" })).toBe(true);
+    expect(isInProcess({ stageKey: "new" })).toBe(false);
+    expect(isInProcess({ stageKey: "on_hold" })).toBe(false);
+    expect(isInProcess({ stageKey: "hired" })).toBe(false);
+    expect(isInProcess({ stageKey: "rejected" })).toBe(false);
+    expect(isInProcess({ stageKey: "withdrawn" })).toBe(false);
+    expect(isInProcess({ stageKey: "declined" })).toBe(false);
   });
 
   it("sorts due dates first and flags dates before today in New York", () => {
