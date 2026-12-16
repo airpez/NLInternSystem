@@ -15,13 +15,17 @@ export function ScoreCell({
   rubricId,
   kind,
   text,
+  aiSuggested,
+  missing,
   enabled,
   reason,
 }: {
   applicationId: string;
   rubricId: string | null;
-  kind: "scored" | "needs_scoring" | "needs_review";
+  kind: "scored" | "needs_scoring";
   text: string;
+  aiSuggested: boolean;
+  missing: number;
   enabled: boolean;
   reason: string;
 }) {
@@ -30,15 +34,24 @@ export function ScoreCell({
   useEffect(() => {
     if (state?.applicationId === applicationId && state.review) router.refresh();
   }, [applicationId, router, state]);
-  const showReview = kind === "needs_review" || state?.review === true;
   return (
     <div className="min-w-36">
-      {showReview ? (
-        <Link className="font-medium underline" href={`/applications/${applicationId}#score`}>
-          AI suggested · review
-        </Link>
-      ) : (
+      {kind === "needs_scoring" ? (
         <span>{text}</span>
+      ) : (
+        <span className="inline-flex flex-wrap items-center gap-1">
+          <span>{text}</span>
+          {aiSuggested ? (
+            <Link className="text-xs text-muted underline" href={`/applications/${applicationId}#score`} title="AI-suggested, not yet reviewed">
+              AI
+            </Link>
+          ) : null}
+          {missing > 0 ? (
+            <span className="text-xs text-warning" title="Counted as 0. A person can set the level on the score card.">
+              {missing === 1 ? "1 factor missing" : `${missing} factors missing`}
+            </span>
+          ) : null}
+        </span>
       )}
       <form action={action} className="mt-1">
         <input name="applicationId" type="hidden" value={applicationId} />

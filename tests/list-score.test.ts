@@ -1,33 +1,42 @@
 import { describe, expect, it } from "vitest";
 
 import { compareListScore, listScoreView } from "@/lib/list-score";
+import { jeremyRubric } from "@/lib/rubric";
+import { type FactorScore } from "@/lib/rubric-score";
+
+function factor(key: string, points: number | null, source: "ai" | "reviewer" | "missing", levelId = "x"): FactorScore {
+  const choice = points == null ? null : { points, label: key, levelId, evidence: "" };
+  return {
+    key,
+    name: key,
+    style: "pick_one",
+    maxPoints: Math.max(0, points ?? 0),
+    why: "",
+    auto: null,
+    ai: source === "ai" ? choice : null,
+    reviewer: source === "reviewer" ? choice : null,
+    applied: choice,
+    manual: choice == null,
+  };
+}
 
 describe("list score", () => {
-  it("shows the total and tier when every factor is settled", () => {
-    expect(
-      listScoreView({
-        complete: true,
-        total: 85,
-        tier: "Interview",
-        factors: [{ ai: { points: 30 }, reviewer: { points: 30 } }],
-      }),
-    ).toEqual({ kind: "scored", text: "85 · Interview", sortTotal: 85 });
+  it("shows a clamped number when an AI suggestion is not accepted", () => {
+    const view = listScoreView(
+      { factors: [factor("hands_on", 30, "ai", "both"), factor("tech_stack", null, "missing")] },
+      jeremyRubric().rules,
+    );
+    expect(view).toMatchObject({ kind: "scored", text: "30 · Pass", sortTotal: 30, aiSuggested: true, missing: 1 });
   });
 
-  it("asks for review when an AI suggestion has not been accepted", () => {
-    expect(
-      listScoreView({
-        complete: true,
-        total: 85,
-        tier: "Interview",
-        factors: [{ ai: { points: 15 }, reviewer: null }],
-      }).kind,
-    ).toBe("needs_review");
-  });
-
-  it("says needs scoring when nothing has been scored", () => {
-    expect(listScoreView(null)).toEqual({ kind: "needs_scoring", text: "Needs scoring", sortTotal: null });
-    expect(listScoreView({ complete: false, total: null, tier: null, factors: [] }).text).toBe("Needs scoring");
+  it("says needs scoring only when there is no snapshot", () => {
+    expect(listScoreView(null, null)).toEqual({
+      kind: "needs_scoring",
+      text: "Needs scoring",
+      sortTotal: null,
+      aiSuggested: false,
+      missing: 0,
+    });
   });
 
   it("sorts scored applicants first and highest totals first", () => {

@@ -23,6 +23,8 @@ export type InProcessRow = {
   scoreKind: ListScoreKind;
   scoreText: string;
   scoreSort: number | null;
+  aiSuggested: boolean;
+  missingFactors: number;
   rubricId: string | null;
   daysInStage: number;
 };
@@ -112,7 +114,9 @@ export function InProcessTable({
                       <ScoreCell
                         applicationId={row.applicationId}
                         enabled={aiConfigured && Boolean(row.rubricId)}
+                        aiSuggested={row.aiSuggested}
                         kind={row.scoreKind}
+                        missing={row.missingFactors}
                         reason={scoreButtonReason(aiConfigured, Boolean(row.rubricId), aiReason)}
                         rubricId={row.rubricId}
                         text={row.scoreText}

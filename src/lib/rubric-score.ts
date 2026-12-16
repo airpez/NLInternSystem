@@ -190,6 +190,40 @@ export function readSnapshot(value: unknown): ScoreSnapshot | null {
   return value as ScoreSnapshot;
 }
 
+export function clampDisplayedScore(total: number) {
+  return Math.min(100, Math.max(1, total));
+}
+
+/** A number for the list and the score card. Missing factors count as 0. `complete` stays unchanged. */
+export function displayScore(factors: FactorScore[], rules: RubricRules): {
+  total: number;
+  tier: string;
+  aiSuggested: boolean;
+  missing: number;
+} {
+  const raw = factors.reduce((sum, factor) => sum + (factor.applied?.points ?? 0), 0);
+  const fired = rules.cutoffs.filter((cutoff) => levelSelected(factors, cutoff.when.factorKey, cutoff.when.levelId));
+  let capped = raw;
+  let cap: number | null = null;
+  for (const cutoff of fired) {
+    if (cutoff.effect.type === "cap_total") cap = cap == null ? cutoff.effect.cap : Math.min(cap, cutoff.effect.cap);
+  }
+  if (cap != null) capped = Math.min(capped, cap);
+  const total = clampDisplayedScore(capped);
+  const notEligible = fired.some(
+    (cutoff) => rules.notEligibleCutoffs.includes(cutoff.id) && cutoff.effect.type === "not_eligible",
+  );
+  const tier = notEligible
+    ? rules.notEligibleTier
+    : (rules.tiers.slice().sort((a, b) => b.min - a.min).find((row) => total >= row.min)?.label ?? "Pass");
+  return {
+    total,
+    tier,
+    aiSuggested: factors.some((factor) => factor.ai && !factor.reviewer),
+    missing: factors.filter((factor) => !factor.applied).length,
+  };
+}
+
 export function tierLabel(snapshot: Pick<ScoreSnapshot, "complete" | "tier" | "bank"> | null): string {
   if (!snapshot || !snapshot.complete) return "Needs scoring";
   if (snapshot.bank && snapshot.tier) return `${snapshot.tier} · ${snapshot.bank}`;

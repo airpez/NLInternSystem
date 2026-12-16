@@ -1,9 +1,11 @@
+import Link from "next/link";
+
 import { PendingButton } from "@/components/pending-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import type { FactorDef } from "@/lib/rubric";
-import { tierLabel, type FactorScore, type ScoreSnapshot } from "@/lib/rubric-score";
+import type { FactorDef, RubricRules } from "@/lib/rubric";
+import { displayScore, tierLabel, type FactorScore, type ScoreSnapshot } from "@/lib/rubric-score";
 import { acceptAiAction, overrideFactorAction, scoreOneAction } from "@/server/rubric-actions";
 
 export function ScoreCard({
@@ -13,7 +15,7 @@ export function ScoreCard({
   aiConfigured,
 }: {
   applicationId: string;
-  rubric: { id: string; title: string; version: number; factors: FactorDef[] } | null;
+  rubric: { id: string; title: string; version: number; factors: FactorDef[]; rules: RubricRules } | null;
   snapshot: ScoreSnapshot | null;
   aiConfigured: boolean;
 }) {
@@ -35,8 +37,7 @@ export function ScoreCard({
           </p>
         </div>
         <div className="text-right">
-          <p className="text-2xl font-semibold">{snapshot?.total ?? "—"}</p>
-          <p className="text-sm">{snapshot ? tierLabel(snapshot) : "Not scored"}</p>
+          <ScoreTotal rules={rubric.rules} snapshot={snapshot} />
         </div>
       </div>
       {snapshot?.previous ? (
@@ -202,5 +203,33 @@ function FactorRow({
         </form>
       )}
     </div>
+  );
+}
+
+function ScoreTotal({ snapshot, rules }: { snapshot: ScoreSnapshot | null; rules: RubricRules }) {
+  if (!snapshot) {
+    return (
+      <>
+        <p className="text-2xl font-semibold">—</p>
+        <p className="text-sm">Not scored</p>
+      </>
+    );
+  }
+  const shown = displayScore(snapshot.factors, rules);
+  return (
+    <>
+      <p className="text-2xl font-semibold">
+        {shown.total}
+        {shown.aiSuggested ? (
+          <Link className="ml-2 align-middle text-xs font-normal text-muted underline" href="#score" title="AI-suggested, not yet reviewed">
+            AI
+          </Link>
+        ) : null}
+      </p>
+      <p className="text-sm">{shown.tier}</p>
+      {shown.missing > 0 ? (
+        <p className="text-xs text-warning">{shown.missing === 1 ? "1 factor missing" : `${shown.missing} factors missing`}</p>
+      ) : null}
+    </>
   );
 }

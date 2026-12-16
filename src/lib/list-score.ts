@@ -1,38 +1,33 @@
+import { displayScore, type FactorScore } from "@/lib/rubric-score";
+import type { RubricRules } from "@/lib/rubric";
+
 /** How a score snapshot reads in a list. It never changes a stage. */
 
-export type ListScoreKind = "scored" | "needs_scoring" | "needs_review";
+export type ListScoreKind = "scored" | "needs_scoring";
 
 export type ListScoreView = {
   kind: ListScoreKind;
   text: string;
   /** Null sorts after every numeric score. */
   sortTotal: number | null;
+  aiSuggested: boolean;
+  missing: number;
 };
 
 export function listScoreView(
-  snapshot: {
-    complete?: boolean;
-    total?: number | null;
-    tier?: string | null;
-    factors?: { ai?: unknown; reviewer?: unknown }[];
-  } | null,
+  snapshot: { factors?: FactorScore[] } | null,
+  rules: RubricRules | null,
 ): ListScoreView {
-  if (!snapshot || snapshot.complete == null) {
-    return { kind: "needs_scoring", text: "Needs scoring", sortTotal: null };
+  if (!snapshot) {
+    return { kind: "needs_scoring", text: "Needs scoring", sortTotal: null, aiSuggested: false, missing: 0 };
   }
-  const factors = Array.isArray(snapshot.factors) ? snapshot.factors : [];
-  const unaccepted = factors.some((factor) => factor.ai && !factor.reviewer);
-  if (unaccepted || (!snapshot.complete && factors.some((factor) => factor.ai))) {
-    return { kind: "needs_review", text: "AI suggested · review", sortTotal: null };
-  }
-  if (!snapshot.complete || snapshot.total == null) {
-    return { kind: "needs_scoring", text: "Needs scoring", sortTotal: null };
-  }
-  const tier = snapshot.tier?.trim();
+  const shown = displayScore(snapshot.factors ?? [], rules ?? { cutoffs: [], flags: [], tiers: [{ label: "Pass", min: 0 }], notEligibleTier: "Not eligible", notEligibleCutoffs: [], tieBreak: [], switches: [] });
   return {
     kind: "scored",
-    text: tier ? `${snapshot.total} · ${tier}` : String(snapshot.total),
-    sortTotal: snapshot.total,
+    text: `${shown.total} · ${shown.tier}`,
+    sortTotal: shown.total,
+    aiSuggested: shown.aiSuggested,
+    missing: shown.missing,
   };
 }
 
