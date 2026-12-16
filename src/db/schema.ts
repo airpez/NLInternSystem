@@ -295,6 +295,12 @@ export const emailRules = pgTable("email_rules", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const emailLogs = pgTable("email_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
   applicationId: uuid("application_id").references(() => applications.id, { onDelete: "set null" }),
@@ -325,4 +331,5 @@ export const schema = {
   emailTemplates,
   emailRules,
   emailLogs,
+  appSettings,
 };
