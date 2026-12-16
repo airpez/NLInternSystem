@@ -4,8 +4,10 @@ import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   APPLICANT_FIELDS,
   derivedMax,
@@ -20,6 +22,7 @@ import {
   type RubricRules,
   type SumPart,
 } from "@/lib/rubric";
+import { defaultFactorInstruction } from "@/lib/rubric-ai";
 import { unmappedFormQuestions } from "@/lib/form-question-changes";
 import { scoreRubric, tierLabel, type ScoreSubject } from "@/lib/rubric-score";
 import { approveRubricAction, copyRubricAction, rescorePositionAction, saveRubricAction } from "@/server/rubric-actions";
@@ -34,6 +37,14 @@ type EditorRubric = {
 };
 
 const fieldClass = "h-9 w-full rounded-md border border-border bg-white px-2 text-sm";
+
+function styleLabel(style: FactorStyle) {
+  if (style === "pick_one") return "Pick one";
+  if (style === "count") return "Count";
+  if (style === "sum_parts") return "Sum of parts";
+  if (style === "bonus") return "Bonus";
+  return "Deduction";
+}
 
 export function ScoringEditor({
   slug,
@@ -59,6 +70,7 @@ export function ScoringEditor({
   const [factors, setFactors] = useState(rubric.factors);
   const [rules, setRules] = useState<RubricRules>(rubric.rules ?? emptyRules());
   const [previewId, setPreviewId] = useState(previews[0]?.applicationId ?? "");
+  const [openFactors, setOpenFactors] = useState<Record<string, boolean>>({});
   const max = positiveMax(factors);
   const unmapped = unmappedFormQuestions(formFields, factors);
   const payload = JSON.stringify({ title, factors: factors.map(withDerivedMax), rules });
@@ -103,8 +115,29 @@ export function ScoringEditor({
           ))}
         </div>
       ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={() => setOpenFactors(Object.fromEntries(factors.map((factor) => [factor.key, true])))}>
+          Expand all
+        </Button>
+        <Button type="button" variant="outline" onClick={() => setOpenFactors(Object.fromEntries(factors.map((factor) => [factor.key, false])))}>
+          Collapse all
+        </Button>
+      </div>
       {factors.map((factor, index) => (
-        <fieldset key={`${factor.key}-${index}`} className="space-y-2 rounded-md border border-border p-3" disabled={locked}>
+        <Collapsible
+          key={`${factor.key}-${index}`}
+          open={openFactors[factor.key] ?? false}
+          onOpenChange={(next) => setOpenFactors((current) => ({ ...current, [factor.key]: next }))}
+        >
+          <div className="rounded-md border border-border">
+            <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left">
+              <span className="font-medium">{factor.name || "Factor"}</span>
+              <span className="text-sm text-muted">
+                {styleLabel(factor.style)} · {derivedMax(factor)} pts
+              </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <fieldset className="space-y-2 border-t border-border p-3" disabled={locked}>
           <div className="grid gap-2 md:grid-cols-[1.4fr_160px_80px]">
             <label>
               <Label>Factor</Label>
@@ -136,6 +169,25 @@ export function ScoringEditor({
             <Label>Why it matters</Label>
             <Input value={factor.why} onChange={(event) => updateFactor(index, { ...factor, why: event.target.value })} />
           </label>
+          <label className="block">
+            <Label>AI prompt</Label>
+            <Textarea
+              aria-label={`AI prompt for ${factor.name}`}
+              rows={6}
+              value={factor.aiPrompt ?? ""}
+              onChange={(event) => updateFactor(index, { ...factor, aiPrompt: event.target.value })}
+            />
+            <span className="mt-1 block text-sm text-muted">
+              Levels, the JSON shape, and the checks are always added after this text. An empty box uses the built-in instruction.
+            </span>
+          </label>
+          <button
+            className="text-sm text-muted underline"
+            type="button"
+            onClick={() => updateFactor(index, { ...factor, aiPrompt: defaultFactorInstruction(factor) })}
+          >
+            Reset to default prompt
+          </button>
           <FactorBody factor={factor} formFields={formFields} onChange={(next) => updateFactor(index, next)} />
           <button
             className="text-sm text-warning"
@@ -144,7 +196,10 @@ export function ScoringEditor({
           >
             Remove factor
           </button>
-        </fieldset>
+              </fieldset>
+            </CollapsibleContent>
+          </div>
+        </Collapsible>
       ))}
       {locked ? null : (
         <Button

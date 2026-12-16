@@ -58,6 +58,20 @@ describe("rubric AI suggestion", () => {
     expect(prompt).not.toMatch(/us_based/);
   });
 
+  it("uses a custom instruction and still appends the levels and JSON shape", () => {
+    const tech = rubric.factors.find((factor) => factor.key === "tech_stack");
+    if (!tech) throw new Error("missing tech stack");
+    const custom = factorJudgmentPrompt({ ...tech, aiPrompt: "Only count tools the resume names." }, subject);
+    expect(custom).toMatch(/Only count tools the resume names/);
+    expect(custom).toMatch(/Return JSON only/);
+    expect(custom).toMatch(/"count":/);
+    expect(custom).toMatch(/devops/);
+    expect(custom).not.toMatch(/count must be one of/);
+    const builtIn = factorJudgmentPrompt({ ...tech, aiPrompt: "  " }, subject);
+    expect(builtIn).toBe(factorJudgmentPrompt(tech, subject));
+    expect(builtIn).toMatch(/count must be one of/);
+  });
+
   it("asks a count factor for a count of areas, not a level id", () => {
     const tech = rubric.factors.find((factor) => factor.key === "tech_stack");
     if (!tech) throw new Error("missing tech stack");

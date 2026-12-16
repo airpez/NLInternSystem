@@ -65,6 +65,8 @@ export type FactorDef = {
   areas?: CountArea[];
   countPoints?: { count: number; points: number }[];
   parts?: SumPart[];
+  /** Instruction sent to the model. Empty uses the built-in wording. */
+  aiPrompt?: string;
 };
 
 export type CutoffEffect =
@@ -485,6 +487,7 @@ export function parseRubricDraft(value: unknown): RubricDraft | null {
       style: raw.style as FactorStyle,
     };
     if (!factor.key || !factor.name) return null;
+    if (typeof raw.aiPrompt === "string") factor.aiPrompt = raw.aiPrompt;
     if (Array.isArray(raw.levels)) {
       factor.levels = raw.levels.map(asLevel).filter((level): level is LevelDef => Boolean(level));
     }
