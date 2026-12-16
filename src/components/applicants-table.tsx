@@ -17,7 +17,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ownerFilterOptions } from "@/lib/owners";
+import { compareListScore, scoreButtonReason } from "@/lib/list-score";
 import { compareScoreOrder } from "@/lib/rubric-score";
+import { ScoreCell } from "@/components/score-ai-button";
 import type { ApplicantTableRow } from "@/server/queries";
 import { assignOwnersAction } from "@/server/actions";
 import { formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
@@ -36,6 +38,8 @@ export function ApplicantsTable({
   variant = "full",
   positions = [],
   positionSlug = "",
+  aiConfigured = false,
+  aiReason = "The XAI API key is not set.",
 }: {
   rows: ApplicantTableRow[];
   showPosition: boolean;
@@ -43,6 +47,8 @@ export function ApplicantsTable({
   variant?: "full" | "position";
   positions?: { slug: string; title: string }[];
   positionSlug?: string;
+  aiConfigured?: boolean;
+  aiReason?: string;
 }) {
   const data = useMemo<TableRow[]>(
     () =>
@@ -79,13 +85,26 @@ export function ApplicantsTable({
         </div>
       ),
     };
+    const scoreColumn: LegacyColumnDef<TableRow> = {
+      accessorKey: "scoreSort",
+      header: "Score",
+      cell: ({ row }) => (
+        <ScoreCell
+          applicationId={row.original.applicationId}
+          enabled={aiConfigured && Boolean(row.original.rubricId)}
+          kind={row.original.scoreKind}
+          reason={scoreButtonReason(aiConfigured, Boolean(row.original.rubricId), aiReason)}
+          rubricId={row.original.rubricId}
+          text={row.original.scoreText}
+        />
+      ),
+    };
     if (variant === "position") {
       return [
         nameColumn,
         { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
         { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },
-        { accessorKey: "totalScore", header: "Total", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
-        { accessorKey: "scoreTier", header: "Tier", cell: ({ getValue }) => getValue<string | null>() || "—" },
+        scoreColumn,
         { accessorKey: "appliedDate", header: "Applied", cell: ({ getValue }) => formatWhen(getValue<string | null>()) },
       ];
     }
@@ -110,8 +129,7 @@ export function ApplicantsTable({
       { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },
       { accessorKey: "autoScore", header: "Auto score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
       { accessorKey: "reviewerScore", header: "Reviewer score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
-      { accessorKey: "totalScore", header: "Total", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
-      { accessorKey: "scoreTier", header: "Tier", cell: ({ getValue }) => getValue<string | null>() || "—" },
+      scoreColumn,
       {
         accessorKey: "lastActivityAt",
         header: "Last activity",
@@ -132,7 +150,7 @@ export function ApplicantsTable({
       });
     }
     return base;
-  }, [showPosition, variant]);
+  }, [aiConfigured, aiReason, showPosition, variant]);
 
   const table = useLegacyTable({
     data,
@@ -253,7 +271,8 @@ export function ApplicantsTable({
                           onClick={() =>
                             setSorting((current) => {
                               const existing = current.find((item) => item.id === header.column.id);
-                              return [{ id: header.column.id, desc: existing ? !existing.desc : false }];
+                              const firstDesc = header.column.id === "scoreSort";
+                            return [{ id: header.column.id, desc: existing ? !existing.desc : firstDesc }];
                             })
                           }
                         >
@@ -318,15 +337,11 @@ function sortWithRequirementsLast(rows: LegacyRow<TableRow>[], sorting: SortingS
       return a.original.meetsRequirements ? -1 : 1;
     }
     for (const sort of sorting) {
-      if (sort.id === "totalScore") {
-        const left = scoreNumber(a.original.totalScore);
-        const right = scoreNumber(b.original.totalScore);
-        if (left !== right) {
-          if (left == null) return 1;
-          if (right == null) return -1;
-          const compared = left - right;
-          return sort.desc ? -compared : compared;
-        }
+      if (sort.id === "scoreSort") {
+        const left = a.original.scoreSort;
+        const right = b.original.scoreSort;
+        const compared = compareListScore(left, right, sort.desc);
+        if (compared !== 0) return compared;
         const tied = compareScoreOrder(
           { total: left, tieBreak: a.original.tieBreak },
           { total: right, tieBreak: b.original.tieBreak },
@@ -340,12 +355,6 @@ function sortWithRequirementsLast(rows: LegacyRow<TableRow>[], sorting: SortingS
     return 0;
   });
   return sorted;
-}
-
-function scoreNumber(value: string | null) {
-  if (value == null || value === "") return null;
-  const parsed = Number(value);
-  return Number.isNaN(parsed) ? null : parsed;
 }
 
 function compareValues(a: unknown, b: unknown) {

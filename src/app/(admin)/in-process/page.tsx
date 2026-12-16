@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 
 import { InProcessTable } from "@/components/in-process-table";
+import { scoringAiStatus } from "@/server/scoring-ai";
 import { listActiveAdmins, listInProcess } from "@/server/queries";
+
+export const maxDuration = 120;
 
 export default function InProcessPage() {
   return (
@@ -12,7 +15,7 @@ export default function InProcessPage() {
 }
 
 async function InProcessContent() {
-  const [rows, admins] = await Promise.all([listInProcess(), listActiveAdmins()]);
+  const [rows, admins, ai] = await Promise.all([listInProcess(), listActiveAdmins(), scoringAiStatus()]);
   return (
     <div className="space-y-5">
       <header>
@@ -21,7 +24,12 @@ async function InProcessContent() {
           US-based applicants who meet requirements and are not hired, declined, rejected, or withdrawn. On hold stays here.
         </p>
       </header>
-      <InProcessTable rows={rows} admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))} />
+      <InProcessTable
+        admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))}
+        aiConfigured={ai.available}
+        aiReason={ai.reason}
+        rows={rows}
+      />
     </div>
   );
 }

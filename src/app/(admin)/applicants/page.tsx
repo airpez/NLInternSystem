@@ -2,7 +2,10 @@ import { Suspense } from "react";
 
 import { ApplicantsTable } from "@/components/applicants-table";
 import { applicationsForPosition, matchingPosition } from "@/lib/applicants-filter";
+import { scoringAiStatus } from "@/server/scoring-ai";
 import { listActiveAdmins, listApplications, listPositions } from "@/server/queries";
+
+export const maxDuration = 120;
 
 export default function ApplicantsPage({ searchParams }: { searchParams: Promise<{ position?: string }> }) {
   return (
@@ -14,7 +17,12 @@ export default function ApplicantsPage({ searchParams }: { searchParams: Promise
 
 async function ApplicantsContent({ searchParams }: { searchParams: Promise<{ position?: string }> }) {
   const query = await searchParams;
-  const [rows, admins, positions] = await Promise.all([listApplications(), listActiveAdmins(), listPositions()]);
+  const [rows, admins, positions, ai] = await Promise.all([
+    listApplications(),
+    listActiveAdmins(),
+    listPositions(),
+    scoringAiStatus(),
+  ]);
   const choices = positions.map((position) => ({ slug: position.slug, title: position.title }));
   const selected = matchingPosition(choices, query.position);
   const visible = applicationsForPosition(rows, selected?.slug ?? null);
@@ -26,6 +34,8 @@ async function ApplicantsContent({ searchParams }: { searchParams: Promise<{ pos
       </header>
       <ApplicantsTable
         admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))}
+        aiConfigured={ai.available}
+        aiReason={ai.reason}
         positionSlug={selected?.slug ?? ""}
         positions={choices}
         rows={visible}

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import {
@@ -11,10 +11,12 @@ import {
   emailRules,
   emailTemplates,
   positions,
+  rubrics,
   stages,
   tracks,
 } from "@/db/schema";
 import { normalizeEmail } from "@/lib/access";
+import { listScoreView, type ListScoreKind } from "@/lib/list-score";
 import { readSnapshot } from "@/lib/rubric-score";
 import { isInProcess, sortInProcess, TERMINAL_STAGE_KEYS } from "@/lib/in-process";
 
@@ -56,6 +58,10 @@ export type ApplicantTableRow = {
   reviewerScore: string | null;
   totalScore: string | null;
   scoreTier: string | null;
+  scoreKind: ListScoreKind;
+  scoreText: string;
+  scoreSort: number | null;
+  rubricId: string | null;
   tieBreak: (number | string | null)[];
   appliedDate: string | null;
   lastActivityAt: string;
@@ -70,6 +76,7 @@ export type ApplicantTableRow = {
 export async function listApplications(positionSlug?: string): Promise<ApplicantTableRow[]> {
   const db = getDb();
   const filters = positionSlug ? eq(positions.slug, positionSlug) : undefined;
+  const rubricIds = await scoringRubricIds();
   const rows = await db
     .select({
       applicationId: applications.id,
@@ -108,9 +115,14 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
 
   return rows.map(({ scoreBreakdown, ...row }) => {
     const snapshot = readSnapshot(scoreBreakdown);
+    const score = listScoreView(snapshot);
     return {
       ...row,
       scoreTier: row.scoreTier,
+      scoreKind: score.kind,
+      scoreText: score.text,
+      scoreSort: score.sortTotal,
+      rubricId: rubricIds.get(row.positionId) ?? null,
       tieBreak: snapshot?.tieBreak ?? [],
       lastActivityAt: row.lastActivityAt.toISOString(),
       daysInStage: Math.max(0, Number(row.daysInStage) || 0),
@@ -120,18 +132,21 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
 }
 
 export async function listInProcess() {
+  const rubricIds = await scoringRubricIds();
   const rows = await getDb()
     .select({
       applicationId: applications.id,
       name: applicants.name,
       positionTitle: positions.title,
       positionSlug: positions.slug,
+      positionId: positions.id,
       stage: stages.label,
       stageKey: stages.key,
       owner: admins.name,
       nextStep: applicants.nextStep,
       nextStepDue: applicants.nextStepDue,
       totalScore: applications.totalScore,
+      scoreBreakdown: applications.scoreBreakdown,
       meetsRequirements: applications.meetsRequirements,
       usBased: applicants.usBased,
       daysInStage: sql<number>`floor(extract(epoch from (now() - coalesce((select max(created_at) from activities where application_id = ${applications.id} and type = 'stage_change'), ${applications.createdAt}))) / 86400)::int`,
@@ -144,12 +159,44 @@ export async function listInProcess() {
     .where(and(eq(applications.meetsRequirements, true), eq(applicants.usBased, true), notInArray(stages.key, [...TERMINAL_STAGE_KEYS])));
 
   return sortInProcess(
-    rows.filter((row) => isInProcess(row)).map((row) => ({
-      ...row,
-      daysInStage: Math.max(0, Number(row.daysInStage) || 0),
-      nextStepDue: row.nextStepDue,
-    })),
+    rows.filter((row) => isInProcess(row)).map((row) => {
+      const score = listScoreView(readSnapshot(row.scoreBreakdown));
+      return {
+        applicationId: row.applicationId,
+        name: row.name,
+        positionTitle: row.positionTitle,
+        positionSlug: row.positionSlug,
+        stage: row.stage,
+        stageKey: row.stageKey,
+        owner: row.owner,
+        nextStep: row.nextStep,
+        nextStepDue: row.nextStepDue,
+        totalScore: row.totalScore,
+        scoreKind: score.kind,
+        scoreText: score.text,
+        scoreSort: score.sortTotal,
+        rubricId: rubricIds.get(row.positionId) ?? null,
+        daysInStage: Math.max(0, Number(row.daysInStage) || 0),
+      };
+    }),
   );
+}
+
+/** Draft first, then an approved rubric. Archived rubrics are not offered. */
+export async function scoringRubricIds() {
+  const rows = await getDb()
+    .select({ id: rubrics.id, positionId: rubrics.positionId, status: rubrics.status, version: rubrics.version })
+    .from(rubrics)
+    .where(inArray(rubrics.status, ["draft", "approved"]));
+  const best = new Map<string, { id: string; rank: number; version: number }>();
+  for (const row of rows) {
+    const rank = row.status === "draft" ? 2 : 1;
+    const current = best.get(row.positionId);
+    if (!current || rank > current.rank || (rank === current.rank && row.version > current.version)) {
+      best.set(row.positionId, { id: row.id, rank, version: row.version });
+    }
+  }
+  return new Map([...best].map(([positionId, value]) => [positionId, value.id]));
 }
 
 export async function listEmailSettings() {

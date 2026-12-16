@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { ScoreCell } from "@/components/score-ai-button";
 import { Badge } from "@/components/ui/badge";
 import { displayNextStep, isOverdue, todayInNewYork } from "@/lib/in-process";
+import { compareListScore, scoreButtonReason, type ListScoreKind } from "@/lib/list-score";
 import { ownerFilterOptions } from "@/lib/owners";
-import { scoreLabel } from "@/lib/utils";
 
 export type InProcessRow = {
   applicationId: string;
@@ -19,20 +20,29 @@ export type InProcessRow = {
   nextStep: string | null;
   nextStepDue: string | null;
   totalScore: string | null;
+  scoreKind: ListScoreKind;
+  scoreText: string;
+  scoreSort: number | null;
+  rubricId: string | null;
   daysInStage: number;
 };
 
 export function InProcessTable({
   rows,
   admins,
+  aiConfigured = false,
+  aiReason = "The XAI API key is not set.",
 }: {
   rows: InProcessRow[];
   admins: { id: string; name: string }[];
+  aiConfigured?: boolean;
+  aiReason?: string;
 }) {
   const today = todayInNewYork();
   const [position, setPosition] = useState("");
   const [stage, setStage] = useState("");
   const [owner, setOwner] = useState("");
+  const [highestFirst, setHighestFirst] = useState<boolean | null>(null);
   const positions = useMemo(() => unique(rows.map((row) => row.positionTitle)), [rows]);
   const stages = useMemo(() => unique(rows.map((row) => row.stage)), [rows]);
   const owners = ownerFilterOptions(admins.map((admin) => admin.name));
@@ -43,6 +53,10 @@ export function InProcessTable({
     if (owner && owner !== "Unassigned" && row.owner !== owner) return false;
     return true;
   });
+  const shown = useMemo(() => {
+    if (highestFirst == null) return visible;
+    return [...visible].sort((a, b) => compareListScore(a.scoreSort, b.scoreSort, highestFirst));
+  }, [highestFirst, visible]);
 
   return (
     <div className="space-y-3">
@@ -56,9 +70,19 @@ export function InProcessTable({
         <table className="w-full min-w-[900px] border-collapse text-left text-sm">
           <thead className="bg-[#f7f3ea] text-xs tracking-wide text-muted uppercase">
             <tr>
-              {["Name", "Position", "Stage", "Next step", "Owner", "Due", "Days in stage", "Total"].map((label) => (
+              {["Name", "Position", "Stage", "Next step", "Owner", "Due", "Days in stage"].map((label) => (
                 <th key={label} className="px-3 py-2 font-medium">{label}</th>
               ))}
+              <th className="px-3 py-2 font-medium">
+                <button
+                  className="inline-flex items-center gap-1"
+                  type="button"
+                  onClick={() => setHighestFirst((current) => (current == null ? true : !current))}
+                >
+                  Score
+                  <span aria-hidden>{highestFirst == null ? "" : highestFirst ? "↓" : "↑"}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -67,7 +91,7 @@ export function InProcessTable({
                 <td className="px-3 py-8 text-muted" colSpan={8}>No one is in process for these filters.</td>
               </tr>
             ) : (
-              visible.map((row) => {
+              shown.map((row) => {
                 const overdue = isOverdue(row.nextStepDue, today);
                 return (
                   <tr key={row.applicationId} className={`border-t border-border ${overdue ? "bg-[#f8ebe3]" : ""}`}>
@@ -84,7 +108,16 @@ export function InProcessTable({
                     <td className="px-3 py-3">{row.owner ?? "Unassigned"}</td>
                     <td className="px-3 py-3">{row.nextStepDue ?? "—"}{overdue ? " overdue" : ""}</td>
                     <td className="px-3 py-3">{row.daysInStage}</td>
-                    <td className="px-3 py-3">{scoreLabel(row.totalScore)}</td>
+                    <td className="px-3 py-3">
+                      <ScoreCell
+                        applicationId={row.applicationId}
+                        enabled={aiConfigured && Boolean(row.rubricId)}
+                        kind={row.scoreKind}
+                        reason={scoreButtonReason(aiConfigured, Boolean(row.rubricId), aiReason)}
+                        rubricId={row.rubricId}
+                        text={row.scoreText}
+                      />
+                    </td>
                   </tr>
                 );
               })
