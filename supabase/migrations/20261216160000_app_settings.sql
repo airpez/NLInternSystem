@@ -27,6 +27,11 @@ create policy app_settings_allowlisted_admin_all
 insert into public.app_settings (key, value)
 values (
   'ai',
-  '{"provider":"grok","endpointUrl":"https://api.x.ai/v1","model":"grok-3-mini"}'::jsonb
+  '{"provider":"grok","endpointUrl":"https://api.x.ai/v1","model":"grok-4.7"}'::jsonb
 )
 on conflict (key) do nothing;
+
+update public.app_settings
+set value = jsonb_set(value, '{model}', '"grok-4.7"')
+where key = 'ai'
+  and value->>'model' = 'grok-3-mini';

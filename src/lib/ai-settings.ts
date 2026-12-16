@@ -11,7 +11,7 @@ export const AI_PROVIDER_DEFAULTS: Record<AiProvider, { label: string; endpointU
   grok: {
     label: "Grok (xAI)",
     endpointUrl: "https://api.x.ai/v1",
-    model: "grok-3-mini",
+    model: "grok-4.7",
     envVar: "XAI_API_KEY",
   },
   ollama: {

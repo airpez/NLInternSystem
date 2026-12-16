@@ -11,7 +11,7 @@ import {
 
 describe("AI settings", () => {
   it("prefills Grok, Ollama, and a blank custom endpoint", () => {
-    expect(AI_PROVIDER_DEFAULTS.grok).toMatchObject({ endpointUrl: "https://api.x.ai/v1", model: "grok-3-mini", envVar: "XAI_API_KEY" });
+    expect(AI_PROVIDER_DEFAULTS.grok).toMatchObject({ endpointUrl: "https://api.x.ai/v1", model: "grok-4.7", envVar: "XAI_API_KEY" });
     expect(AI_PROVIDER_DEFAULTS.ollama).toMatchObject({ endpointUrl: "http://localhost:11434", model: "llama3.1:8b", envVar: null });
     expect(AI_PROVIDER_DEFAULTS.custom).toMatchObject({ endpointUrl: "", model: "", envVar: "AI_CUSTOM_API_KEY" });
     expect(parseAiSettings(null).provider).toBe("grok");
