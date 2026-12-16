@@ -189,15 +189,21 @@ export function ScoringEditor({
             Approve
           </Button>
         </form>
-        <form action={rescorePositionAction}>
+        <form action={rescorePositionAction} className="flex flex-wrap items-center gap-2">
           <input name="rubricId" type="hidden" value={rubric.id} />
           <input name="slug" type="hidden" value={slug} />
           <Button type="submit" variant="outline">
             Re-score applicants
           </Button>
+          <label className="flex items-center gap-2 text-sm">
+            <input name="useAi" type="checkbox" value="1" />
+            Ask the AI
+          </label>
         </form>
       </div>
-      <p className="text-sm text-muted">Re-score uses the saved rubric and keeps reviewer choices. Save first if you edited levels.</p>
+      <p className="text-sm text-muted">
+        Re-score uses the saved rubric and keeps reviewer choices. Save first if you edited levels. Ask the AI runs only when that box is checked. Opening this page does not score anyone.
+      </p>
       {choices.length ? (
         <form action={copyRubricAction} className="flex flex-wrap items-center gap-2">
           <input name="positionId" type="hidden" value={positionId} />

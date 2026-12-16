@@ -34,8 +34,14 @@ export async function loadAiRuntime(): Promise<AiRuntime> {
   return { ...settings, keyStatus: keyStatus(settings.provider, { xai: process.env.XAI_API_KEY, custom: process.env.AI_CUSTOM_API_KEY }) };
 }
 
-/** Send one chat prompt using the saved endpoint and the env key. Later score suggestions call this. */
-export async function sendChatPrompt(prompt: string, override?: Partial<AiSettings>) {
+export type ChatPromptOptions = {
+  maxChars?: number;
+  json?: boolean;
+  timeoutMs?: number;
+};
+
+/** Send one chat prompt using the saved endpoint and the env key. The key stays in the request header. */
+export async function sendChatPrompt(prompt: string, override?: Partial<AiSettings>, options?: ChatPromptOptions) {
   const saved = await loadAiRuntime();
   const settings = parseAiSettings({ ...saved, ...override });
   const key = aiKeyFromEnv(settings.provider);
@@ -49,10 +55,13 @@ export async function sendChatPrompt(prompt: string, override?: Partial<AiSettin
   const url = chatRequestUrl(settings.provider, settings.endpointUrl);
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (key) headers.authorization = `Bearer ${key}`;
+  const messages = [{ role: "user", content: prompt }];
+  const jsonMode = options?.json === true;
   const body =
     settings.provider === "ollama"
-      ? { model: settings.model, messages: [{ role: "user", content: prompt }], stream: false }
-      : { model: settings.model, messages: [{ role: "user", content: prompt }] };
+      ? { model: settings.model, messages, stream: false, ...(jsonMode ? { format: "json" } : {}) }
+      : { model: settings.model, messages, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) };
+  const timeoutMs = options?.timeoutMs ?? TIMEOUT_MS;
   const started = Date.now();
   let response: Response;
   try {
@@ -60,11 +69,11 @@ export async function sendChatPrompt(prompt: string, override?: Partial<AiSettin
       method: "POST",
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
-    throw new AiRequestError(timedOut ? "Timed out after 20s." : "Could not reach the endpoint.");
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new AiRequestError(timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s.` : "Could not reach the endpoint.");
   }
   const elapsedMs = Date.now() - started;
   const raw = await response.text();
@@ -77,7 +86,7 @@ export async function sendChatPrompt(prompt: string, override?: Partial<AiSettin
   } catch {
     parsed = null;
   }
-  const text = scrubSecret(readChatText(settings.provider, parsed) || raw, [key]).slice(0, 200);
+  const text = scrubSecret(readChatText(settings.provider, parsed) || raw, [key]).slice(0, options?.maxChars ?? 200);
   return { text, elapsedMs };
 }
 

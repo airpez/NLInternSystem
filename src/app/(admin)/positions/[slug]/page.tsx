@@ -73,12 +73,13 @@ async function PositionContent({
   const query = await searchParams;
   const position = await getPositionBySlug(slug);
   if (!position) notFound();
-  const [rows, admins, positionRubrics, rubricChoices, subjects] = await Promise.all([
+  const [rows, admins, positionRubrics, rubricChoices, subjects, aiStatus] = await Promise.all([
     listApplications(slug),
     listActiveAdmins(),
     listPositionRubrics(position.id),
     listRubricChoices(),
     subjectsForPosition(position.id),
+    scoringAiStatus(),
   ]);
   const rubric = await editableRubric(positionRubrics);
   const tab = positionTab(query.tab);
@@ -175,7 +176,7 @@ async function PositionContent({
         <h2 className="font-semibold">Scoring Rubric</h2>
         {rubric ? (
           <ScoringEditor
-            aiReason={scoringAiStatus().reason}
+            aiReason={aiStatus.reason}
             choices={rubricChoices
               .filter((choice) => choice.id !== rubric.id)
               .map((choice) => ({ id: choice.id, label: `${choice.positionTitle} · ${choice.title} · v${choice.version}` }))}
