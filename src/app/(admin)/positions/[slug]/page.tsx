@@ -15,7 +15,7 @@ import { updatePositionFormAction } from "@/server/actions";
 import { getDb } from "@/db";
 import { formFields, forms } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
-import { getPositionBySlug, listApplications } from "@/server/queries";
+import { getPositionBySlug, listActiveAdmins, listApplications } from "@/server/queries";
 
 export default function PositionPage({
   params,
@@ -42,7 +42,7 @@ async function PositionContent({
   const query = await searchParams;
   const position = await getPositionBySlug(slug);
   if (!position) notFound();
-  const rows = await listApplications(slug);
+  const [rows, admins] = await Promise.all([listApplications(slug), listActiveAdmins()]);
   const db = getDb();
   const [form] = await db.select().from(forms).where(eq(forms.positionId, position.id)).limit(1);
   const fields = form
@@ -106,7 +106,7 @@ async function PositionContent({
           fields={fields}
         />
       </Card>
-      <ApplicantsTable rows={rows} showPosition={false} />
+      <ApplicantsTable rows={rows} showPosition={false} admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))} />
     </div>
   );
 }

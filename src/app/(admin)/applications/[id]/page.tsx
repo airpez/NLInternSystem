@@ -3,13 +3,15 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ApplicantDocuments } from "@/components/applicant-documents";
+import { StageTimeline } from "@/components/stage-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { addNoteAction, assignOwnerAction, changeStageAction } from "@/server/actions";
+import { addNoteAction, assignOwnerAction, changeStageAction, updateNextStepAction } from "@/server/actions";
+import { displayNextStep } from "@/lib/in-process";
 import { getApplicationDetail, listActiveAdmins, listStages } from "@/server/queries";
-import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedLabel } from "@/lib/utils";
+import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
 
 export default function ApplicationPage({
   params,
@@ -69,8 +71,11 @@ async function ApplicationContent({
             <Fact label="Phone" value={applicant.phone} />
             <Fact label="School" value={applicant.school} />
             <Fact label="Graduation" value={applicant.gradDate} />
-            <Fact label="Location" value={locationLabel(applicant.city, applicant.state)} />
-            <Fact label="US-based" value={usBasedLabel(applicant.usBased)} />
+            <Fact label="Location" value={locationLabel(applicant.city, applicant.state, applicant.basedIn)} />
+            <div>
+              <p className="text-xs tracking-wide text-muted uppercase">US-based</p>
+              <UsBasedFact value={applicant.usBased} />
+            </div>
             <Fact label="Source" value={applicant.source.replaceAll("_", " ")} />
             <Fact label="Owner" value={ownerName} />
             <Fact label="Days in stage" value={String(detail.daysInStage)} />
@@ -181,6 +186,7 @@ async function ApplicationContent({
         <div className="space-y-4">
           <Card className="space-y-3 p-4">
             <h2 className="font-semibold">Stage</h2>
+            <StageTimeline stageKey={stage.key} history={timeline} />
             <form action={changeStageAction.bind(null, application.id)} className="space-y-2">
               <select className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm" name="stageId" defaultValue={application.stageId}>
                 {stageList.map((item) => (
@@ -190,6 +196,27 @@ async function ApplicationContent({
                 ))}
               </select>
               <Button type="submit">Update stage</Button>
+            </form>
+            <h2 className="pt-2 font-semibold">Next step</h2>
+            <p className="text-sm text-muted">Showing: {displayNextStep(stage.key, applicant.nextStep)}</p>
+            <form action={updateNextStepAction.bind(null, application.id)} className="space-y-2">
+              <input
+                name="nextStep"
+                aria-label="Next step override"
+                placeholder="Leave blank to use the stage default"
+                defaultValue={applicant.nextStep ?? ""}
+                className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
+              />
+              <input
+                name="nextStepDue"
+                aria-label="Next step due date"
+                type="date"
+                defaultValue={applicant.nextStepDue ?? ""}
+                className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
+              />
+              <Button type="submit" variant="outline">
+                Save next step
+              </Button>
             </form>
             <h2 className="pt-2 font-semibold">Owner</h2>
             <form action={assignOwnerAction.bind(null, application.id)} className="space-y-2">
@@ -232,6 +259,15 @@ async function ApplicationContent({
         </div>
       </div>
     </div>
+  );
+}
+
+function UsBasedFact({ value }: { value: boolean | null }) {
+  const badge = usBasedPresentation(value);
+  return (
+    <Badge className="mt-1" variant={badge.variant} aria-label={`US-based: ${badge.label}`}>
+      {badge.label}
+    </Badge>
   );
 }
 

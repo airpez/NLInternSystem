@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -31,6 +31,7 @@ export async function changeStageAction(applicationId: string, formData: FormDat
     .select({
       stageId: applications.stageId,
       label: stages.label,
+      key: stages.key,
       positionSlug: positions.slug,
     })
     .from(applications)
@@ -56,6 +57,7 @@ export async function changeStageAction(applicationId: string, formData: FormDat
     actor: "admin",
     type: "stage_change",
     body: `Stage changed from ${current.label} to ${next.label}.`,
+    metadata: { fromStage: current.key, toStage: next.key },
   });
   await safeFireEmailEvent("stage_entered", applicationId, admin.id);
   revalidatePath("/applicants");
@@ -92,6 +94,65 @@ export async function assignOwnerAction(applicationId: string, formData: FormDat
   });
   revalidatePath("/applicants");
   revalidatePath(`/positions/${current.positionSlug}`);
+  revalidatePath(`/applications/${applicationId}`);
+  redirect(`/applications/${applicationId}`);
+}
+
+export async function assignOwnersAction(formData: FormData) {
+  const admin = await requireAdmin();
+  const ownerId = String(formData.get("ownerId") ?? "");
+  const ids = [...new Set(formData.getAll("applicationId").map((value) => String(value)).filter(Boolean))];
+  if (!ownerId || ids.length === 0) redirect("/applicants");
+  const db = getDb();
+  const [nextOwner] = await db
+    .select()
+    .from(admins)
+    .where(and(eq(admins.id, ownerId), eq(admins.active, true)))
+    .limit(1);
+  if (!nextOwner) redirect("/applicants");
+  const currentRows = await db
+    .select({ id: applications.id, ownerAdminId: applications.ownerAdminId })
+    .from(applications)
+    .where(inArray(applications.id, ids));
+  for (const row of currentRows) {
+    if (row.ownerAdminId === nextOwner.id) continue;
+    await db.update(applications).set({ ownerAdminId: nextOwner.id, lastActivityAt: new Date() }).where(eq(applications.id, row.id));
+    await db.insert(activities).values({
+      applicationId: row.id,
+      adminId: admin.id,
+      actor: "admin",
+      type: "owner_change",
+      body: `Owner set to ${nextOwner.name}.`,
+    });
+  }
+  revalidatePath("/applicants");
+  revalidatePath("/positions");
+  redirect("/applicants");
+}
+
+export async function updateNextStepAction(applicationId: string, formData: FormData) {
+  const admin = await requireAdmin();
+  const nextStep = String(formData.get("nextStep") ?? "").trim();
+  const nextStepDue = String(formData.get("nextStepDue") ?? "").trim();
+  const db = getDb();
+  const [current] = await db
+    .select({ applicantId: applications.applicantId })
+    .from(applications)
+    .where(eq(applications.id, applicationId))
+    .limit(1);
+  if (!current) redirect("/in-process");
+  await db
+    .update(applicants)
+    .set({ nextStep: nextStep || null, nextStepDue: nextStepDue || null })
+    .where(eq(applicants.id, current.applicantId));
+  await db.insert(activities).values({
+    applicationId,
+    adminId: admin.id,
+    actor: "admin",
+    type: "note",
+    body: nextStep ? `Next step set to ${nextStep}.` : "Next step cleared. The stage default will show.",
+  });
+  revalidatePath("/in-process");
   revalidatePath(`/applications/${applicationId}`);
   redirect(`/applications/${applicationId}`);
 }

@@ -165,7 +165,7 @@ function mergeApplicants(current: MappedApplicant, next: MappedApplicant): Mappe
     gradDate: next.gradDate || current.gradDate,
     city: next.city || current.city,
     state: next.state || current.state,
-    usBased: next.usBased === null ? current.usBased : next.usBased,
+    usBased: next.usBasedProvided === "explicit" ? next.usBased : next.usBased ?? current.usBased,
     usBasedProvided: next.usBasedProvided === "absent" ? current.usBasedProvided : next.usBasedProvided,
     githubUrl: next.githubUrl || current.githubUrl,
     linkedinUrl: next.linkedinUrl || current.linkedinUrl,
@@ -189,6 +189,7 @@ function mergeApplicants(current: MappedApplicant, next: MappedApplicant): Mappe
     url2: next.url2 || current.url2,
     url3: next.url3 || current.url3,
     emailText: next.emailText || current.emailText,
+    locationFromBasedIn: next.locationFromBasedIn || current.locationFromBasedIn,
     answers: { ...current.answers, ...next.answers },
     resumeUrls: next.resumeUrls.length ? next.resumeUrls : current.resumeUrls,
   };

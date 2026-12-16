@@ -124,7 +124,12 @@ export function changedFieldNames(existing: ComparableApplicant, incoming: Mappe
   text("grad_date", incoming.gradDate, existing.gradDate);
   text("city", incoming.city, existing.city);
   text("state", incoming.state, existing.state);
-  if (incoming.usBased !== null && incoming.usBased !== existing.usBased) names.push("us_based");
+  if (
+    (incoming.usBasedProvided === "explicit" || incoming.usBased !== null) &&
+    incoming.usBased !== existing.usBased
+  ) {
+    names.push("us_based");
+  }
   text("github_url", incoming.githubUrl, existing.githubUrl);
   text("linkedin_url", incoming.linkedinUrl, existing.linkedinUrl);
   text("portfolio_url", incoming.portfolioUrl, existing.portfolioUrl);

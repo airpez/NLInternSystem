@@ -104,6 +104,44 @@ describeDb("database", () => {
     expect(saved?.source).toBe("csv_import");
   });
 
+  it("stores yes, no, unknown, and blank US-based values and a location from based_in", async () => {
+    const [owner] = await db.select().from(admins).limit(1);
+    const [position] = await db.select().from(positions).where(eq(positions.slug, "software-factory-intern")).limit(1);
+    const headers = "name,based_in,us_based,applied_date,emails";
+    const table = parseCsv(
+      [
+        headers,
+        "Vitest US Person,Baton Rouge LA,yes,2026-08-26,vitest-us@example.com",
+        "Vitest No Person,\"Puri, India\",no,2026-08-26,vitest-no@example.com",
+        "Vitest Unknown Person,Somewhere,unknown,2026-08-27,vitest-unknown@example.com",
+        "Vitest Blank Person,Moon Base,,2026-08-28,vitest-blank@example.com",
+      ].join("\n"),
+    );
+    const mapping = { name: "name", based_in: "based_in", us_based: "us_based", applied_date: "applied_date", emails: "emails" };
+    const first = await importApplicants({
+      rows: mapCsvRows({ headers: table.headers, rows: table.rows, mapping }),
+      defaultPositionId: position!.id,
+      adminId: owner!.id,
+    });
+    expect(first.errors).toEqual([]);
+    const saved = await db.select().from(applicants).where(like(applicants.email, "vitest-%@example.com"));
+    const byEmail = new Map(saved.map((row) => [row.email, row]));
+    expect(byEmail.get("vitest-us@example.com")).toMatchObject({ usBased: true, city: "Baton Rouge LA", state: null });
+    expect(byEmail.get("vitest-no@example.com")).toMatchObject({ usBased: false, city: "Puri", state: "India" });
+    expect(byEmail.get("vitest-unknown@example.com")?.usBased).toBeNull();
+    expect(byEmail.get("vitest-blank@example.com")?.usBased).toBeNull();
+
+    await db.update(applicants).set({ usBased: true }).where(eq(applicants.email, "vitest-unknown@example.com"));
+    const again = parseCsv([headers, "Vitest Unknown Person,Somewhere,unknown,2026-08-27,vitest-unknown@example.com"].join("\n"));
+    await importApplicants({
+      rows: mapCsvRows({ headers: again.headers, rows: again.rows, mapping }),
+      defaultPositionId: position!.id,
+      adminId: owner!.id,
+    });
+    const [corrected] = await db.select().from(applicants).where(eq(applicants.email, "vitest-unknown@example.com"));
+    expect(corrected?.usBased).toBeNull();
+  });
+
   it("stores the PDF columns and rejects a score outside 1-5", async () => {
     const [owner] = await db.select().from(admins).limit(1);
     const [position] = await db.select().from(positions).where(eq(positions.slug, "software-factory-intern")).limit(1);

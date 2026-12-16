@@ -17,15 +17,24 @@ export function formatWhen(value: string | Date | null | undefined) {
   }).format(date);
 }
 
-export function locationLabel(city: string | null, state: string | null) {
+export function locationLabel(city: string | null, state: string | null, basedIn?: string | null) {
   const parts = [city, state].filter((part): part is string => Boolean(part && part.trim()));
-  return parts.length ? parts.join(", ") : "—";
+  if (parts.length) return parts.join(", ");
+  if (basedIn?.trim()) return basedIn.trim();
+  return "—";
 }
 
 export function usBasedLabel(value: boolean | null) {
-  if (value === true) return "Yes";
-  if (value === false) return "No";
-  return "Unknown";
+  return usBasedPresentation(value).label;
+}
+
+export function usBasedPresentation(value: boolean | null): {
+  label: "Yes" | "No" | "Unknown";
+  variant: "accent" | "warning" | "neutral";
+} {
+  if (value === true) return { label: "Yes", variant: "accent" };
+  if (value === false) return { label: "No", variant: "warning" };
+  return { label: "Unknown", variant: "neutral" };
 }
 
 export function requirementText(reasons: string[]) {
