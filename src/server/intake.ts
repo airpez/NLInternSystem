@@ -4,7 +4,7 @@ import type { DatabaseTransaction } from "@/db";
 import { getDb } from "@/db";
 import { activities, applicants, applications, positions, stages } from "@/db/schema";
 import { validateApplicantUpload } from "@/lib/documents";
-import { mapFieldMap, type MappedApplicant } from "@/lib/map-answers";
+import { mapFieldMap, resolveStoredUsBased, type MappedApplicant } from "@/lib/map-answers";
 import { downloadResume, extractResumeText, sanitizeFilename } from "@/lib/resume";
 import { insertApplicantDocument } from "@/server/document-storage";
 import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
@@ -251,7 +251,7 @@ export async function upsertApplicant(
         gradDate: mapped.gradDate,
         city: mapped.city,
         state: mapped.state,
-        usBased: mapped.usBased,
+        usBased: mapped.usBasedProvided === "absent" ? null : mapped.usBased,
         source,
         githubUrl: mapped.githubUrl,
         linkedinUrl: mapped.linkedinUrl,
@@ -283,9 +283,9 @@ export async function upsertApplicant(
       phone: mapped.phone ?? existing.phone,
       school: mapped.school ?? existing.school,
       gradDate: mapped.gradDate ?? existing.gradDate,
-      city: mapped.city ?? existing.city,
-      state: mapped.state ?? existing.state,
-      usBased: mapped.usBased === null ? existing.usBased : mapped.usBased,
+      city: mapped.locationFromBasedIn ? (existing.city ?? mapped.city) : (mapped.city ?? existing.city),
+      state: mapped.locationFromBasedIn ? (existing.state ?? mapped.state) : (mapped.state ?? existing.state),
+      usBased: resolveStoredUsBased(existing.usBased, mapped),
       githubUrl: mapped.githubUrl ?? existing.githubUrl,
       linkedinUrl: mapped.linkedinUrl ?? existing.linkedinUrl,
       portfolioUrl: mapped.portfolioUrl ?? existing.portfolioUrl,

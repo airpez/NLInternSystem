@@ -15,7 +15,7 @@ import type { ColumnFiltersState, SortingState } from "@tanstack/table-core";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import type { ApplicantTableRow } from "@/server/queries";
-import { formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedLabel } from "@/lib/utils";
+import { formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
 
 type TableRow = ApplicantTableRow & {
   location: string;
@@ -35,8 +35,8 @@ export function ApplicantsTable({
     () =>
       rows.map((row) => ({
         ...row,
-        location: locationLabel(row.city, row.state),
-        usLabel: usBasedLabel(row.usBased),
+        location: locationLabel(row.city, row.state, row.basedIn),
+        usLabel: usBasedPresentation(row.usBased).label,
         ownerFilter: row.owner ?? "Unassigned",
         meetsLabel: row.meetsRequirements ? "Meets requirements" : "Doesn't meet requirements",
       })),
@@ -71,11 +71,14 @@ export function ApplicantsTable({
         accessorKey: "usLabel",
         header: "US-based",
         filterFn: exactFilter,
-        cell: ({ row }) => (
-          <Badge variant={row.original.usBased === false ? "warning" : row.original.usBased === null ? "neutral" : "accent"}>
-            {row.original.usLabel}
-          </Badge>
-        ),
+        cell: ({ row }) => {
+          const badge = usBasedPresentation(row.original.usBased);
+          return (
+            <Badge variant={badge.variant} aria-label={`US-based: ${badge.label}`}>
+              {badge.label}
+            </Badge>
+          );
+        },
       },
       { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
       { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },

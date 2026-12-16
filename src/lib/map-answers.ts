@@ -73,6 +73,7 @@ export type MappedApplicant = {
   url2: string | null;
   url3: string | null;
   emailText: string | null;
+  locationFromBasedIn: boolean;
   answers: Record<string, unknown>;
   resumeUrls: string[];
 };
@@ -180,6 +181,7 @@ export function emptyApplicant(): MappedApplicant {
     url2: null,
     url3: null,
     emailText: null,
+    locationFromBasedIn: false,
     answers: {},
     resumeUrls: [],
   };
@@ -330,9 +332,38 @@ export function applyFieldValue(target: MappedApplicant, field: string, value: u
   }
 }
 
+export function splitBasedIn(value: string) {
+  const parts = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) return { city: parts[0], state: parts.slice(1).join(", ") };
+  return { city: value.trim() || null, state: null as string | null };
+}
+
+/**
+ * Explicit yes/no/unknown always wins, including unknown → null.
+ * A blank cell uses the value inferred from based_in. An unclear inference
+ * stays null on insert and does not wipe a value already stored.
+ */
+export function resolveStoredUsBased(
+  existing: boolean | null,
+  mapped: Pick<MappedApplicant, "usBased" | "usBasedProvided">,
+) {
+  if (mapped.usBasedProvided === "explicit") return mapped.usBased;
+  if (mapped.usBasedProvided === "blank" && mapped.usBased !== null) return mapped.usBased;
+  return existing;
+}
+
 export function finalizeApplicant(target: MappedApplicant) {
   if (target.usBasedProvided === "blank") {
     target.usBased = inferUsBased(target.basedIn);
+  }
+  if (!target.city && !target.state && target.basedIn) {
+    const split = splitBasedIn(target.basedIn);
+    target.city = split.city;
+    target.state = split.state;
+    target.locationFromBasedIn = true;
   }
   return target;
 }
