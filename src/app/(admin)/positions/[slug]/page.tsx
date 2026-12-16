@@ -21,6 +21,8 @@ import { getDb } from "@/db";
 import { formFields, forms } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { getPositionBySlug, listActiveAdmins, listApplications } from "@/server/queries";
+import { readPositionAlert } from "@/server/position-alert";
+import { savePositionAlertAction } from "@/server/position-owner";
 import { tierLabel } from "@/lib/rubric-score";
 import { scoringAiStatus } from "@/server/scoring-ai";
 import { copyRubricAction, createDraftRubricAction } from "@/server/rubric-actions";
@@ -84,6 +86,7 @@ async function PositionContent({
     scoringAiStatus(),
   ]);
   const rubric = await editableRubric(positionRubrics);
+  const alert = await readPositionAlert(position.id);
   const tab = positionTab(query.tab);
   const employmentType = parseEmploymentType(position.employmentType) ?? "intern";
   const db = getDb();
@@ -112,6 +115,37 @@ async function PositionContent({
           />
         </div>
       </header>
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Owner and alerts</h2>
+        <p className="text-sm text-muted">
+          The dashboard counts a high score at this number. Blank means 80. A score never changes the stage or sends email by itself.
+        </p>
+        {alert.ready ? null : (
+          <p className="text-sm text-warning">Owner and alert settings need a database update. They stay unset until then.</p>
+        )}
+        {query.error === "threshold" ? <p className="text-sm text-warning">Enter a whole number from 1 to 100, or leave it blank.</p> : null}
+        {query.error === "alert-columns" ? <p className="text-sm text-warning">Owner and alert settings need a database update. They stay unset until then.</p> : null}
+        {query.saved === "alert" ? <p className="text-sm text-muted">Owner and alert saved.</p> : null}
+        <form action={savePositionAlertAction.bind(null, position.id)} className="grid gap-3 sm:grid-cols-2">
+          <input name="slug" type="hidden" value={position.slug} />
+          <label>
+            <Label>Owner</Label>
+            <select name="ownerId" defaultValue={alert.ownerAdminId ?? ""} className="mt-1 h-9 w-full rounded-md border border-border bg-white px-3 text-sm" disabled={!alert.ready}>
+              <option value="">Unassigned</option>
+              {admins.map((admin) => (
+                <option key={admin.id} value={admin.id}>{admin.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <Label>Alert owner when score is at least</Label>
+            <Input name="notifyThreshold" type="number" min={1} max={100} defaultValue={alert.notifyThreshold ?? ""} disabled={!alert.ready} aria-label="Alert owner when score is at least" />
+          </label>
+          <div>
+            <Button type="submit" disabled={!alert.ready}>Save owner and alert</Button>
+          </div>
+        </form>
+      </Card>
       {query.error === "field-map" ? <p className="text-sm text-warning">Field map must be a JSON object of strings.</p> : null}
       {query.error === "scoring" ? <p className="text-sm text-warning">Scoring config must be a JSON object.</p> : null}
       {query.error === "rubric" ? <p className="text-sm text-warning">The rubric could not be saved. Check that every factor has a name.</p> : null}

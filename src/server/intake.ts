@@ -10,6 +10,7 @@ import { insertApplicantDocument } from "@/server/document-storage";
 import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeFireEmailEvent } from "@/server/email";
+import { copyPositionOwner } from "@/server/position-alert";
 
 export type FormbricksPayload = {
   event?: string;
@@ -187,6 +188,13 @@ export async function processIntake(
 
   if (!result.duplicate) {
     await safeFireEmailEvent("form_submitted", result.applicationId);
+    try {
+      await copyPositionOwner(result.applicationId);
+    } catch (error) {
+      console.error(
+        `Could not copy the position owner for ${result.applicationId}: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    }
   }
   return result;
 }
