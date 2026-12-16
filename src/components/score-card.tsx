@@ -1,18 +1,21 @@
+import { PendingButton } from "@/components/pending-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { FactorDef } from "@/lib/rubric";
 import { tierLabel, type FactorScore, type ScoreSnapshot } from "@/lib/rubric-score";
-import { overrideFactorAction, scoreOneAction } from "@/server/rubric-actions";
+import { acceptAiAction, overrideFactorAction, scoreOneAction } from "@/server/rubric-actions";
 
 export function ScoreCard({
   applicationId,
   rubric,
   snapshot,
+  aiConfigured,
 }: {
   applicationId: string;
   rubric: { id: string; title: string; version: number; factors: FactorDef[] } | null;
   snapshot: ScoreSnapshot | null;
+  aiConfigured: boolean;
 }) {
   if (!rubric) {
     return (
@@ -54,24 +57,55 @@ export function ScoreCard({
         ))}
         {snapshot?.bank ? <Badge variant="accent">{snapshot.bank}, not ranked</Badge> : null}
       </div>
-      {!snapshot ? (
-        <form action={scoreOneAction}>
-          <input name="applicationId" type="hidden" value={applicationId} />
-          <input name="rubricId" type="hidden" value={rubric.id} />
-          <Button type="submit" variant="outline">
-            Score with this rubric
-          </Button>
-        </form>
-      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {!snapshot ? (
+          <form action={scoreOneAction}>
+            <input name="applicationId" type="hidden" value={applicationId} />
+            <input name="rubricId" type="hidden" value={rubric.id} />
+            <PendingButton idle="Score with this rubric" pending="Asking the AI…" />
+          </form>
+        ) : null}
+        {snapshot && aiConfigured ? (
+          <form action={scoreOneAction}>
+            <input name="applicationId" type="hidden" value={applicationId} />
+            <input name="rubricId" type="hidden" value={rubric.id} />
+            <PendingButton idle="Re-run AI" pending="Asking the AI…" />
+          </form>
+        ) : null}
+        {snapshot?.aiInput?.factors.length ? (
+          <form action={acceptAiAction}>
+            <input name="applicationId" type="hidden" value={applicationId} />
+            <input name="rubricId" type="hidden" value={rubric.id} />
+            <Button type="submit" variant="outline">
+              Accept all
+            </Button>
+          </form>
+        ) : null}
+      </div>
       <div className="space-y-4">
         {rubric.factors.map((factor) => {
           const scored = snapshot?.factors.find((item) => item.key === factor.key) ?? null;
-          return <FactorRow key={factor.key} applicationId={applicationId} factor={factor} rubricId={rubric.id} scored={scored} />;
+          const aiError = snapshot?.aiInput?.errors?.find((item) => item.key === factor.key)?.message;
+          return (
+            <FactorRow
+              key={factor.key}
+              aiError={aiError}
+              applicationId={applicationId}
+              factor={factor}
+              rubricId={rubric.id}
+              scored={scored}
+            />
+          );
         })}
       </div>
-      {snapshot && !snapshot.aiAvailable ? (
+      {snapshot?.aiError ? <p className="text-sm text-warning">{snapshot.aiError}</p> : null}
+      {!aiConfigured ? (
         <p className="text-sm text-muted">
           Judgment factors stay blank until a person picks a level. No AI provider is configured, so nothing suggests them.
+        </p>
+      ) : snapshot?.aiInput && snapshot.aiElapsedMs != null ? (
+        <p className="text-sm text-muted">
+          AI suggested these levels in {(snapshot.aiElapsedMs / 1000).toFixed(1)}s. A reviewer pick replaces a suggestion. Nothing changes the stage.
         </p>
       ) : null}
     </Card>
@@ -83,11 +117,13 @@ function FactorRow({
   rubricId,
   factor,
   scored,
+  aiError,
 }: {
   applicationId: string;
   rubricId: string;
   factor: FactorDef;
   scored: FactorScore | null;
+  aiError?: string;
 }) {
   const applied = scored?.applied;
   return (
@@ -97,11 +133,16 @@ function FactorRow({
         <p className="text-sm">{applied ? `${applied.points} / ${factor.maxPoints}` : "Needs a person"}</p>
       </div>
       {factor.why ? <p className="text-sm text-muted">{factor.why}</p> : null}
-      {scored?.auto ? (
-        <p className="text-sm">Auto: {scored.auto.points} · {scored.auto.label}. {scored.auto.evidence}</p>
-      ) : (
-        <p className="text-sm text-muted">No auto score. Pick the level the evidence supports.</p>
-      )}
+      {scored?.ai ? (
+        <p className="text-sm">
+          AI suggested: {scored.ai.points} · {scored.ai.label}
+          {scored.ai.reason ? `. ${scored.ai.reason}` : ""}
+          {scored.ai.evidence ? ` “${scored.ai.evidence}”` : ""}
+        </p>
+      ) : null}
+      {aiError && !scored?.ai ? <p className="text-sm text-warning">{aiError}</p> : null}
+      {scored?.auto ? <p className="text-sm">Auto: {scored.auto.points} · {scored.auto.label}. {scored.auto.evidence}</p> : null}
+      {!scored?.auto && !scored?.ai ? <p className="text-sm text-muted">No auto score. Pick the level the evidence supports.</p> : null}
       {scored?.reviewer ? <p className="text-sm">Reviewer: {scored.reviewer.points} · {scored.reviewer.label}</p> : null}
       {factor.style === "sum_parts" ? (
         <div className="mt-2 space-y-2">
@@ -155,7 +196,7 @@ function FactorRow({
               ))}
           {scored?.reviewer ? (
             <Button name="clear" size="sm" type="submit" value="1" variant="ghost">
-              Use auto
+              Clear choice
             </Button>
           ) : null}
         </form>

@@ -11,7 +11,7 @@ import {
   type RubricRules,
   type RubricStatus,
 } from "@/lib/rubric";
-import { picksFromSnapshot, readSnapshot, scoreRubric, tierLabel, type ScoreSnapshot, type ScoreSubject } from "@/lib/rubric-score";
+import { combineDocumentText, picksFromSnapshot, readSnapshot, scoreRubric, tierLabel, type ScoreSnapshot, type ScoreSubject } from "@/lib/rubric-score";
 
 export type StoredRubric = {
   id: string;
@@ -198,12 +198,13 @@ export async function loadRubric(id: string): Promise<StoredRubric | null> {
 export function buildSubject(input: {
   answers: Record<string, unknown>;
   applicant: typeof applicants.$inferSelect;
-  resumeText: string;
+  resumeText: string | null;
+  documents?: { extractedText: string | null }[];
   hasResumeFile: boolean;
 }): ScoreSubject {
   return {
     answers: input.answers ?? {},
-    resumeText: input.resumeText,
+    resumeText: combineDocumentText(input.resumeText, input.documents ?? []),
     hasResumeFile: input.hasResumeFile,
     appliedAt: input.applicant.appliedDate ?? null,
     applicant: {
@@ -237,7 +238,6 @@ export async function subjectsForPosition(positionId: string) {
     : [];
   return rows.map((row) => {
     const docs = documents.filter((document) => document.applicantId === row.applicant.id);
-    const resumeText = [row.applicant.resumeText, ...docs.map((document) => document.extractedText)].filter(Boolean).join("\n").slice(0, 20000);
     const hasResumeFile = Boolean(row.applicant.resumePath) || docs.some((document) => document.docType === "resume");
     return {
       applicationId: row.application.id,
@@ -246,7 +246,8 @@ export async function subjectsForPosition(positionId: string) {
       subject: buildSubject({
         answers: row.application.answers ?? {},
         applicant: row.applicant,
-        resumeText,
+        resumeText: row.applicant.resumeText,
+        documents: docs,
         hasResumeFile,
       }),
     };

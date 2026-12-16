@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { jeremyRubric, positiveMax } from "@/lib/rubric";
 import {
+  combineDocumentText,
   compareScoreOrder,
   judgmentPrompt,
   scoreRubric,
@@ -90,28 +91,32 @@ describe("position rubric", () => {
     }
   });
 
-  it("scores mapped applicant fields and leaves unmapped factors for a person", () => {
+  it("does not match applicant fields and leaves every factor for a person", () => {
+    expect(JSON.stringify(rubric.factors)).not.toContain('"map"');
     const scored = scoreRubric({
       rubric,
       subject: subject({
-        hasResumeFile: true,
+        hasResumeFile: false,
+        resumeText: "I will need CPT sponsorship next summer.",
         applicant: { usBased: false, school: "Liberty University", emailText: "I need CPT sponsorship" },
       }),
     });
-    const work = scored.factors.find((factor) => factor.key === "work_auth");
-    const liberty = scored.factors.find((factor) => factor.key === "liberty");
-    const hands = scored.factors.find((factor) => factor.key === "hands_on");
-    expect(work?.auto?.levelId).toBe("needs_visa");
-    expect(work?.auto?.points).toBe(0);
-    expect(work?.auto?.evidence).toBe("US-based: no");
-    expect(liberty?.applied?.points).toBe(5);
-    expect(hands?.applied).toBeNull();
+    expect(scored.factors.every((factor) => factor.auto == null)).toBe(true);
+    const authorized = scoreRubric({
+      rubric,
+      subject: subject({ hasResumeFile: true, applicant: { usBased: true, school: "Liberty University" } }),
+    });
+    expect(authorized.factors.find((factor) => factor.key === "work_auth")?.auto).toBeNull();
+    expect(JSON.stringify(authorized.factors)).not.toContain("US-based: yes");
+    expect(scored.factors.every((factor) => factor.applied == null)).toBe(true);
     expect(scored.manualKeys).toContain("hands_on");
+    expect(scored.manualKeys).toContain("work_auth");
+    expect(scored.manualKeys).toContain("liberty");
     expect(scored.complete).toBe(false);
     expect(scored.total).toBeNull();
     expect(scored.tier).toBeNull();
-    expect(scored.flags.map((flag) => flag.id)).toEqual(expect.arrayContaining(["outside_us", "visa"]));
-    expect(scored.flags.map((flag) => flag.id)).not.toContain("no_resume");
+    expect(scored.flags.map((flag) => flag.id)).toEqual(["visa", "no_resume"]);
+    expect(() => scoreRubric({ rubric, subject: subject() })).not.toThrow();
   });
 
   it("keeps a reviewer override beside the auto value", () => {
@@ -121,7 +126,7 @@ describe("position rubric", () => {
       picks: picks({ ...full, work_auth: "needs_visa" }),
     });
     const work = scored.factors.find((factor) => factor.key === "work_auth");
-    expect(work?.auto?.points).toBe(10);
+    expect(work?.auto).toBeNull();
     expect(work?.reviewer?.points).toBe(0);
     expect(work?.applied?.points).toBe(0);
     expect(scored.total).toBe(85);
@@ -198,11 +203,12 @@ describe("position rubric", () => {
     expect(bank.tier).toBe("Interview");
   });
 
-  it("scores someone abroad at the US level only when the switch is on", () => {
-    const abroad = subject({ applicant: { usBased: false }, hasResumeFile: false });
-    const off = scoreRubric({ rubric, subject: abroad });
+  it("scores the outside-US level at the US points only when the switch is on", () => {
+    const abroad = subject({ resumeText: "Based in Berlin and needs a visa." });
+    const off = scoreRubric({ rubric, subject: abroad, picks: picks({ work_auth: "needs_visa" }) });
     expect(off.factors.find((factor) => factor.key === "work_auth")?.applied?.points).toBe(0);
     expect(off.flags.map((flag) => flag.id)).toContain("outside_us");
+    expect(off.flags.map((flag) => flag.id)).toContain("visa");
 
     const on = scoreRubric({
       rubric: {
@@ -213,10 +219,12 @@ describe("position rubric", () => {
         },
       },
       subject: abroad,
+      picks: picks({ work_auth: "needs_visa" }),
     });
     expect(on.factors.find((factor) => factor.key === "work_auth")?.applied?.points).toBe(10);
     expect(on.factors.find((factor) => factor.key === "work_auth")?.applied?.evidence).toMatch(/Switch on/);
     expect(on.flags.map((flag) => flag.id)).toContain("outside_us");
+    expect(on.flags.map((flag) => flag.id)).toContain("visa");
   });
 
   it("breaks ties by start date, then hands-on, then earlier application", () => {
@@ -230,12 +238,64 @@ describe("position rubric", () => {
     expect(compareScoreOrder({ total: null, tieBreak: [] }, { total: 1, tieBreak: [] })).toBeGreaterThan(0);
   });
 
+  it("joins resume text with extracted document text for the model", () => {
+    const text = combineDocumentText("Resume line.", [{ extractedText: "Application PDF line." }, { extractedText: "  " }]);
+    expect(text).toBe("Resume line.\n\nApplication PDF line.");
+  });
+
   it("tells a model to use the lowest supported level and to quote evidence", () => {
     const prompt = judgmentPrompt(rubric.factors[0], subject({ resumeText: "Built a Docker pipeline." }));
     expect(prompt).toMatch(/lowest level the evidence supports/);
     expect(prompt).toMatch(/not stated/);
     expect(prompt).toMatch(/Never guess/);
     expect(prompt).toMatch(/Quote the evidence/);
+    expect(prompt).toMatch(/Uploaded documents/);
     expect(prompt).toMatch(/Docker pipeline/);
+    expect(prompt).not.toMatch(/us_based/);
+  });
+
+  it("lets an AI suggestion set the total and lets a reviewer replace one factor", () => {
+    const ai = {
+      factors: [
+        { key: "hands_on", levelId: "both", reason: "Both kinds of work.", evidence: "Shipped a Docker pipeline and an LLM app." },
+        { key: "tech_stack", count: 4, reason: "All four areas.", evidence: "Docker, Python, an LLM tool, and a data pipeline." },
+        { key: "availability", levelId: "feb", reason: "Can start in February.", evidence: "Available February 1." },
+        { key: "level_stage", levelId: "early_grad", reason: "Finishes this year.", evidence: "M.S. expected 2027." },
+        { key: "work_auth", levelId: "authorized", reason: "Authorized.", evidence: "Authorized to work in the US." },
+        { key: "applied_for", levelId: "internship", reason: "Asked for the internship.", evidence: "Applying for the internship." },
+        { key: "materials", parts: { resume: "file", note: "specific" }, reason: "Specific resume.", evidence: "Built the deploy pipeline." },
+        { key: "liberty", levelId: "no", reason: "Another school.", evidence: "State University." },
+        { key: "overqualified", levelId: "none", reason: "No senior title.", evidence: "Intern, 2025." },
+      ],
+      flagIds: ["visa"],
+    };
+    const scored = scoreRubric({
+      rubric,
+      subject: subject({ resumeText: "Authorized to work in the US." }),
+      ai,
+      aiAvailable: true,
+      aiElapsedMs: 1800,
+    });
+    expect(scored.total).toBe(95);
+    expect(scored.tier).toBe("Interview");
+    expect(scored.complete).toBe(true);
+    expect(scored.aiAvailable).toBe(true);
+    expect(scored.factors.find((factor) => factor.key === "hands_on")?.ai?.reason).toBe("Both kinds of work.");
+    expect(scored.flags.map((flag) => flag.id)).toContain("visa");
+    expect(scored).not.toHaveProperty("stage");
+
+    const overridden = scoreRubric({
+      rubric,
+      subject: subject(),
+      ai,
+      picks: picks({ hands_on: "none" }),
+      aiAvailable: true,
+    });
+    const hands = overridden.factors.find((factor) => factor.key === "hands_on");
+    expect(hands?.ai?.points).toBe(30);
+    expect(hands?.reviewer?.points).toBe(0);
+    expect(hands?.applied?.points).toBe(0);
+    expect(overridden.tier).toBe("Not eligible");
+    expect(overridden.cutoffs.map((cutoff) => cutoff.id)).toContain("X3");
   });
 });

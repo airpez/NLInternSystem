@@ -35,6 +35,24 @@ export type AppliedChoice = {
   count?: number;
   parts?: PartChoice[];
   evidence: string;
+  reason?: string;
+  /** Level id before the abroad switch lifted the points. The flag still uses this level. */
+  adjustedFrom?: string;
+};
+
+export type AiFactorSuggestion = {
+  key: string;
+  levelId?: string;
+  count?: number;
+  parts?: Record<string, string>;
+  reason: string;
+  evidence: string;
+};
+
+export type AiScoreSuggestion = {
+  factors: AiFactorSuggestion[];
+  flagIds: string[];
+  errors?: { key: string; message: string }[];
 };
 
 export type FactorScore = {
@@ -44,6 +62,7 @@ export type FactorScore = {
   maxPoints: number;
   why: string;
   auto: AppliedChoice | null;
+  ai: AppliedChoice | null;
   reviewer: AppliedChoice | null;
   applied: AppliedChoice | null;
   manual: boolean;
@@ -68,34 +87,28 @@ export type ScoreSnapshot = {
   tieBreak: (number | string | null)[];
   manualKeys: string[];
   previous: { total: number | null; tier: string | null } | null;
-  aiAvailable: false;
+  aiAvailable: boolean;
+  aiError: string | null;
+  aiElapsedMs: number | null;
+  aiInput: AiScoreSuggestion | null;
 };
-
-const APPLICANT_TEXT: ApplicantField[] = [
-  "school",
-  "year_or_grad",
-  "major",
-  "based_in",
-  "key_skills",
-  "notable_work",
-  "resume_attached",
-  "why_this_score",
-  "email_text",
-  "grad_date",
-  "name",
-];
 
 export function scoreRubric(input: {
   rubric: { id: string; version: number; title: string } & RubricDraft;
   subject: ScoreSubject;
   picks?: ReviewerPicks;
   previous?: { total: number | null; tier: string | null } | null;
+  ai?: AiScoreSuggestion | null;
+  aiAvailable?: boolean;
+  aiError?: string | null;
+  aiElapsedMs?: number | null;
 }): ScoreSnapshot {
   const picks = input.picks ?? {};
+  const suggestions = new Map((input.ai?.factors ?? []).map((factor) => [factor.key, factor]));
   const factors = input.rubric.factors
     .slice()
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((factor) => scoreFactor(factor, input.subject, input.rubric.rules, picks[factor.key]));
+    .map((factor) => scoreFactor(factor, input.subject, input.rubric.rules, picks[factor.key], suggestions.get(factor.key)));
 
   const complete = factors.every((factor) => factor.applied);
   const rawTotal = complete ? factors.reduce((sum, factor) => sum + (factor.applied?.points ?? 0), 0) : null;
@@ -122,9 +135,7 @@ export function scoreRubric(input: {
     }
   }
 
-  const flags = input.rubric.rules.flags
-    .filter((flag) => flagMatches(flag.when, input.subject, factors))
-    .map((flag) => ({ id: flag.id, label: flag.label }));
+  const flags = mergeFlags(input.rubric.rules, input.subject, factors, input.ai?.flagIds ?? []);
 
   const tieBreak = input.rubric.rules.tieBreak.map((item) => {
     if (item.type === "earlier_application") return input.subject.appliedAt;
@@ -152,7 +163,10 @@ export function scoreRubric(input: {
     tieBreak,
     manualKeys: factors.filter((factor) => factor.manual && !factor.applied).map((factor) => factor.key),
     previous: input.previous ?? null,
-    aiAvailable: false,
+    aiAvailable: input.aiAvailable === true,
+    aiError: input.aiError ?? null,
+    aiElapsedMs: input.aiElapsedMs ?? null,
+    aiInput: input.ai ?? null,
   };
 }
 
@@ -195,9 +209,28 @@ export function compareScoreOrder(
   return compareTie(a.tieBreak, b.tieBreak);
 }
 
+export function combineDocumentText(resumeText: string | null | undefined, documents: { extractedText: string | null }[] = []): string {
+  return [resumeText, ...documents.map((document) => document.extractedText)]
+    .map((text) => text?.trim() ?? "")
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, 20000);
+}
+
+export function documentContext(subject: ScoreSubject): string {
+  return [
+    "Uploaded documents (resume and application text):",
+    subject.resumeText.trim().slice(0, 12000) || "(no uploaded document text)",
+    "Form answers, extra context only:",
+    JSON.stringify(subject.answers ?? {}),
+  ].join("\n");
+}
+
 export function judgmentPrompt(factor: FactorDef, subject: ScoreSubject): string {
   const lines = [
-    "Score one factor.",
+    "Score one factor from the applicant's uploaded documents.",
+    "Form answers are extra context when they are present.",
+    "Do not look up a separate applicant field.",
     "Use the lowest level the evidence supports.",
     "If it is not stated, score it as not stated.",
     "Never guess.",
@@ -216,17 +249,22 @@ export function judgmentPrompt(factor: FactorDef, subject: ScoreSubject): string
     lines.push("Count which of these areas the evidence shows. Do not infer an area that is not stated.");
     for (const area of factor.areas) lines.push(`- ${area.label}: ${area.detail}`);
   }
-  lines.push("Form answers:");
-  lines.push(JSON.stringify(subject.answers));
-  lines.push("Resume text:");
-  lines.push(subject.resumeText.slice(0, 6000));
+  lines.push(documentContext(subject));
   return lines.join("\n");
 }
 
-function scoreFactor(factor: FactorDef, subject: ScoreSubject, rules: RubricRules, pick?: ReviewerPicks[string]): FactorScore {
-  if (factor.style === "sum_parts") return scoreSum(factor, subject, pick);
-  const auto = applySwitch(factor, subject, rules, autoChoice(factor, subject));
+function scoreFactor(
+  factor: FactorDef,
+  subject: ScoreSubject,
+  rules: RubricRules,
+  pick?: ReviewerPicks[string],
+  suggestion?: AiFactorSuggestion,
+): FactorScore {
+  if (factor.style === "sum_parts") return scoreSum(factor, subject, pick, suggestion);
+  const auto = autoChoice(factor, subject);
+  const ai = aiChoice(factor, suggestion);
   const reviewer = reviewerChoice(factor, pick);
+  const applied = applySwitch(factor, rules, reviewer ?? ai ?? auto);
   return {
     key: factor.key,
     name: factor.name,
@@ -234,34 +272,44 @@ function scoreFactor(factor: FactorDef, subject: ScoreSubject, rules: RubricRule
     maxPoints: factor.maxPoints,
     why: factor.why,
     auto,
+    ai,
     reviewer,
-    applied: reviewer ?? auto,
-    manual: auto == null,
+    applied,
+    manual: applied == null,
   };
 }
 
-function scoreSum(factor: FactorDef, subject: ScoreSubject, pick?: ReviewerPicks[string]): FactorScore {
+function scoreSum(factor: FactorDef, subject: ScoreSubject, pick?: ReviewerPicks[string], suggestion?: AiFactorSuggestion): FactorScore {
   const autoParts: PartChoice[] = [];
+  const aiParts: PartChoice[] = [];
   const reviewerParts: PartChoice[] = [];
   const appliedParts: PartChoice[] = [];
   let autoComplete = true;
+  let aiComplete = true;
   let anyReviewer = false;
   for (const part of factor.parts ?? []) {
     const autoLevel = chooseLevel(part.levels, subject, false);
+    const aiLevel = part.levels.find((level) => level.id === suggestion?.parts?.[part.id]);
     const picked = part.levels.find((level) => level.id === pick?.parts?.[part.id]);
     if (!autoLevel) autoComplete = false;
     else autoParts.push(partChoice(part, autoLevel.level));
+    if (!aiLevel) aiComplete = false;
+    else aiParts.push(partChoice(part, aiLevel));
     if (picked) {
       anyReviewer = true;
       reviewerParts.push(partChoice(part, picked));
     }
-    const chosen = picked ?? autoLevel?.level;
+    const chosen = picked ?? aiLevel ?? autoLevel?.level;
     if (chosen) appliedParts.push(partChoice(part, chosen));
   }
   const expected = factor.parts?.length ?? 0;
-  const auto = autoComplete && autoParts.length === expected ? packParts(autoParts, "auto") : null;
-  const reviewer = anyReviewer ? packParts(reviewerParts, "reviewer") : null;
-  const applied = appliedParts.length === expected ? packParts(appliedParts, "applied") : null;
+  const auto = autoComplete && autoParts.length === expected ? packParts(autoParts, "Mapped from the application.") : null;
+  const ai =
+    suggestion && aiComplete && aiParts.length === expected
+      ? packParts(aiParts, suggestion.evidence || "AI suggestion.", suggestion.reason)
+      : null;
+  const reviewer = anyReviewer ? packParts(reviewerParts, "Reviewer choice.") : null;
+  const applied = appliedParts.length === expected ? packParts(appliedParts, appliedEvidence(reviewer, ai, auto)) : null;
   return {
     key: factor.key,
     name: factor.name,
@@ -269,9 +317,10 @@ function scoreSum(factor: FactorDef, subject: ScoreSubject, pick?: ReviewerPicks
     maxPoints: factor.maxPoints,
     why: factor.why,
     auto,
+    ai,
     reviewer,
     applied,
-    manual: auto == null,
+    manual: applied == null,
   };
 }
 
@@ -279,12 +328,42 @@ function partChoice(part: { id: string; name: string }, level: LevelDef): PartCh
   return { id: part.id, name: part.name, levelId: level.id, label: level.label, points: level.points };
 }
 
-function packParts(parts: PartChoice[], source: string): AppliedChoice {
+function packParts(parts: PartChoice[], evidence: string, reason?: string): AppliedChoice {
   return {
     points: parts.reduce((sum, part) => sum + part.points, 0),
     label: parts.map((part) => `${part.name}: ${part.label}`).join("; "),
     parts,
-    evidence: source === "reviewer" ? "Reviewer choice." : parts.map((part) => part.label).join("; "),
+    evidence,
+    reason,
+  };
+}
+
+function appliedEvidence(reviewer: AppliedChoice | null, ai: AppliedChoice | null, auto: AppliedChoice | null) {
+  return reviewer?.evidence || ai?.evidence || auto?.evidence || "Applied.";
+}
+
+function aiChoice(factor: FactorDef, suggestion?: AiFactorSuggestion): AppliedChoice | null {
+  if (!suggestion) return null;
+  if (factor.style === "count" && typeof suggestion.count === "number") {
+    const row = (factor.countPoints ?? []).find((item) => item.count === suggestion.count);
+    if (!row) return null;
+    return {
+      points: row.points,
+      label: `${row.count} areas`,
+      count: row.count,
+      evidence: suggestion.evidence,
+      reason: suggestion.reason,
+    };
+  }
+  if (factor.style === "sum_parts" || !suggestion.levelId) return null;
+  const level = (factor.levels ?? []).find((item) => item.id === suggestion.levelId);
+  if (!level) return null;
+  return {
+    points: level.points,
+    label: level.label,
+    levelId: level.id,
+    evidence: suggestion.evidence,
+    reason: suggestion.reason,
   };
 }
 
@@ -343,15 +422,20 @@ function chooseLevel(levels: LevelDef[], subject: ScoreSubject, deduction: boole
   return { level: fallback, evidence: evidenceFor(subject, fallback.map) || "Not stated." };
 }
 
-function applySwitch(factor: FactorDef, subject: ScoreSubject, rules: RubricRules, auto: AppliedChoice | null): AppliedChoice | null {
+function applySwitch(factor: FactorDef, rules: RubricRules, choice: AppliedChoice | null): AppliedChoice | null {
   const enabled = rules.switches.find((item) => item.enabled && item.factorKey === factor.key && item.id === "score_abroad_same_as_us");
-  if (!enabled || subject.applicant.usBased !== false) return auto;
+  if (!enabled || !choice) return choice;
+  const outside = (factor.levels ?? []).find((level) => level.id === "needs_visa");
+  const judged = choice.adjustedFrom ?? choice.levelId;
+  if (!outside || judged !== outside.id) return choice;
   const top = (factor.levels ?? []).slice().sort((a, b) => b.points - a.points)[0];
-  if (!top) return auto;
+  if (!top || top.id === outside.id) return choice;
   return {
+    ...choice,
     points: top.points,
     label: top.label,
     levelId: top.id,
+    adjustedFrom: outside.id,
     evidence: "Switch on: scored at the top level, the same as a US applicant. The location flag still stands.",
   };
 }
@@ -359,15 +443,28 @@ function applySwitch(factor: FactorDef, subject: ScoreSubject, rules: RubricRule
 function levelSelected(factors: FactorScore[], factorKey: string, levelId: string) {
   const factor = factors.find((item) => item.key === factorKey);
   if (!factor?.applied) return false;
-  if (factor.applied.levelId === levelId) return true;
+  if (factor.applied.levelId === levelId || factor.applied.adjustedFrom === levelId) return true;
   return Boolean(factor.applied.parts?.some((part) => part.levelId === levelId));
+}
+
+function mergeFlags(rules: RubricRules, subject: ScoreSubject, factors: FactorScore[], suggestedIds: string[]) {
+  const seen = new Set<string>();
+  const flags: { id: string; label: string }[] = [];
+  for (const flag of rules.flags) {
+    const suggested = suggestedIds.includes(flag.id);
+    if (!suggested && !flagMatches(flag.when, subject, factors)) continue;
+    if (seen.has(flag.id)) continue;
+    seen.add(flag.id);
+    flags.push({ id: flag.id, label: flag.label });
+  }
+  return flags;
 }
 
 function flagMatches(when: RubricRules["flags"][number]["when"], subject: ScoreSubject, factors: FactorScore[]) {
   if (when.type === "applicant_boolean") return subject.applicant.usBased === when.equals;
   if (when.type === "no_resume_file") return !subject.hasResumeFile;
   if (when.type === "factor_level") return levelSelected(factors, when.factorKey, when.levelId);
-  const blob = textBlob(subject);
+  const blob = documentBlob(subject);
   return when.terms.some((term) => new RegExp(`\\b${escapeRegExp(term)}\\b`, "i").test(blob));
 }
 
@@ -434,9 +531,8 @@ function evidenceFor(subject: ScoreSubject, map?: LevelMap): string {
   return `"${text.slice(0, 240)}"`;
 }
 
-function textBlob(subject: ScoreSubject): string {
-  const parts = APPLICANT_TEXT.map((key) => applicantText(subject, key));
-  parts.push(subject.resumeText);
+function documentBlob(subject: ScoreSubject): string {
+  const parts = [subject.resumeText];
   for (const value of Object.values(subject.answers)) parts.push(asText(value));
   return parts.join("\n");
 }

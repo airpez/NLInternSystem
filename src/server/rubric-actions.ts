@@ -7,8 +7,9 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { activities, applications, positions, rubrics } from "@/db/schema";
 import { blankRubric, parseRubricDraft } from "@/lib/rubric";
-import { picksFromSnapshot, scoreRubric, tierLabel } from "@/lib/rubric-score";
+import { picksFromSnapshot, scoreRubric, tierLabel, type AiScoreSuggestion, type ScoreSnapshot } from "@/lib/rubric-score";
 import { requireAdmin } from "@/server/auth";
+import { scoringAiStatus, suggestWithAi } from "@/server/scoring-ai";
 import { insertRubric, loadRubric, replaceDraft, subjectsForPosition, writeScore } from "@/server/rubric-store";
 
 export async function saveRubricAction(formData: FormData) {
@@ -80,14 +81,19 @@ export async function rescorePositionAction(formData: FormData) {
   const slug = String(formData.get("slug") ?? "");
   const rubric = await loadRubric(rubricId);
   if (!rubric) redirect(`/positions/${slug}?tab=scoring&error=rubric`);
+  const useAi = formData.get("useAi") === "1";
+  const status = useAi ? await scoringAiStatus() : null;
   const people = await subjectsForPosition(rubric.positionId);
   const db = getDb();
   for (const person of people) {
+    const previous = person.snapshot?.rubricId === rubric.id ? person.snapshot : null;
+    const suggested = useAi && status?.available ? await suggestWithAi(rubric, person.subject) : null;
     const snapshot = scoreRubric({
       rubric,
       subject: person.subject,
       picks: picksFromSnapshot(person.snapshot),
       previous: { total: person.snapshot?.total ?? null, tier: person.snapshot ? tierLabel(person.snapshot) : null },
+      ...aiCarry(previous, suggested, useAi ? status?.available === true : previous?.aiAvailable === true),
     });
     await writeScore(person.applicationId, rubric, snapshot);
     await db.insert(activities).values({
@@ -126,7 +132,8 @@ export async function overrideFactorAction(formData: FormData) {
   const people = await subjectsForPosition(active.positionId);
   const person = people.find((item) => item.applicationId === applicationId);
   if (!person) redirect(`/applications/${applicationId}`);
-  const picks = picksFromSnapshot(person.snapshot?.rubricId === active.id ? person.snapshot : null);
+  const previous = person.snapshot?.rubricId === active.id ? person.snapshot : null;
+  const picks = picksFromSnapshot(previous);
   if (clear) {
     delete picks[factorKey];
   } else if (count != null && String(count) !== "") {
@@ -141,6 +148,7 @@ export async function overrideFactorAction(formData: FormData) {
     subject: person.subject,
     picks,
     previous: person.snapshot ? { total: person.snapshot.total, tier: tierLabel(person.snapshot) } : null,
+    ...aiCarry(previous, null, previous?.aiAvailable === true),
   });
   await writeScore(applicationId, active, snapshot);
   const factor = snapshot.factors.find((item) => item.key === factorKey);
@@ -169,11 +177,15 @@ export async function scoreOneAction(formData: FormData) {
   const people = await subjectsForPosition(rubric.positionId);
   const person = people.find((item) => item.applicationId === applicationId);
   if (!person) redirect(`/applications/${applicationId}`);
+  const previous = person.snapshot?.rubricId === rubric.id ? person.snapshot : null;
+  const status = await scoringAiStatus();
+  const suggested = status.available ? await suggestWithAi(rubric, person.subject) : null;
   const snapshot = scoreRubric({
     rubric,
     subject: person.subject,
-    picks: picksFromSnapshot(person.snapshot),
+    picks: picksFromSnapshot(previous),
     previous: person.snapshot ? { total: person.snapshot.total, tier: tierLabel(person.snapshot) } : null,
+    ...aiCarry(previous, suggested, status.available),
   });
   await writeScore(applicationId, rubric, snapshot);
   await getDb().insert(activities).values({
@@ -181,12 +193,89 @@ export async function scoreOneAction(formData: FormData) {
     adminId: admin.id,
     actor: "admin",
     type: "score",
-    body: `Scored with ${rubric.title} v${rubric.version}. Stage was not changed.`,
+    body: scoreActivity(rubric.title, rubric.version, snapshot),
+    metadata: { rubricId: rubric.id, total: snapshot.total, tier: snapshot.tier, ai: status.available, aiFailed: Boolean(snapshot.aiError) },
+  });
+  revalidatePath(`/applications/${applicationId}`);
+  revalidatePath("/applicants");
+  redirect(`/applications/${applicationId}`);
+}
+
+export async function acceptAiAction(formData: FormData) {
+  const admin = await requireAdmin();
+  const applicationId = String(formData.get("applicationId") ?? "");
+  const rubricId = String(formData.get("rubricId") ?? "");
+  const rubric = await loadRubric(rubricId);
+  if (!rubric) redirect(`/applications/${applicationId}?error=rubric`);
+  const people = await subjectsForPosition(rubric.positionId);
+  const person = people.find((item) => item.applicationId === applicationId);
+  const previous = person?.snapshot?.rubricId === rubric.id ? person.snapshot : null;
+  if (!person || !previous?.aiInput) redirect(`/applications/${applicationId}`);
+  const picks = { ...picksFromSnapshot(previous), ...picksFromSuggestion(previous.aiInput) };
+  const snapshot = scoreRubric({
+    rubric,
+    subject: person.subject,
+    picks,
+    previous: { total: previous.total, tier: tierLabel(previous) },
+    ...aiCarry(previous, null, previous.aiAvailable),
+  });
+  await writeScore(applicationId, rubric, snapshot);
+  await getDb().insert(activities).values({
+    applicationId,
+    adminId: admin.id,
+    actor: "admin",
+    type: "score",
+    body: `Accepted the AI suggestions on ${rubric.title} v${rubric.version}. Stage was not changed.`,
     metadata: { rubricId: rubric.id, total: snapshot.total, tier: snapshot.tier },
   });
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath("/applicants");
   redirect(`/applications/${applicationId}`);
+}
+
+function aiCarry(
+  previous: ScoreSnapshot | null,
+  suggested: { suggestion: AiScoreSuggestion; error: string | null; elapsedMs: number } | null,
+  aiAvailable: boolean,
+) {
+  if (suggested) {
+    const hasWork = suggested.suggestion.factors.length > 0 || (suggested.suggestion.errors?.length ?? 0) > 0;
+    return {
+      ai: hasWork ? suggested.suggestion : previous?.aiInput ?? null,
+      aiAvailable,
+      aiError: suggested.suggestion.factors.length ? null : suggested.error,
+      aiElapsedMs: suggested.elapsedMs,
+    };
+  }
+  return {
+    ai: previous?.aiInput ?? null,
+    aiAvailable,
+    aiError: previous?.aiError ?? null,
+    aiElapsedMs: previous?.aiElapsedMs ?? null,
+  };
+}
+
+function picksFromSuggestion(suggestion: AiScoreSuggestion) {
+  const picks: ReturnType<typeof picksFromSnapshot> = {};
+  for (const factor of suggestion.factors) {
+    picks[factor.key] = { levelId: factor.levelId, count: factor.count, parts: factor.parts };
+  }
+  return picks;
+}
+
+function scoreActivity(title: string, version: number, snapshot: ScoreSnapshot) {
+  const suggested = snapshot.aiInput?.factors.length ?? 0;
+  const failed = snapshot.aiInput?.errors?.length ?? 0;
+  if (suggested && failed) {
+    return `Scored with ${title} v${version}. The AI suggested ${suggested} factors. ${failed} failed. Stage was not changed.`;
+  }
+  if (snapshot.aiError) {
+    return `Scored with ${title} v${version}. The AI suggestion failed: ${snapshot.aiError} Stage was not changed.`;
+  }
+  if (snapshot.aiInput) {
+    return `Scored with ${title} v${version}. The AI suggested ${suggested} factors. Stage was not changed.`;
+  }
+  return `Scored with ${title} v${version}. Stage was not changed.`;
 }
 
 function safeJson(value: FormDataEntryValue | null) {
