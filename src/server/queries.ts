@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, notInArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import {
@@ -15,6 +15,7 @@ import {
   tracks,
 } from "@/db/schema";
 import { normalizeEmail } from "@/lib/access";
+import { isInProcess, sortInProcess, TERMINAL_STAGE_KEYS } from "@/lib/in-process";
 
 export async function findAdminByEmail(email: string) {
   const [admin] = await getDb()
@@ -104,6 +105,39 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
     daysInStage: Math.max(0, Number(row.daysInStage) || 0),
     reasons: row.reasons ?? [],
   }));
+}
+
+export async function listInProcess() {
+  const rows = await getDb()
+    .select({
+      applicationId: applications.id,
+      name: applicants.name,
+      positionTitle: positions.title,
+      positionSlug: positions.slug,
+      stage: stages.label,
+      stageKey: stages.key,
+      owner: admins.name,
+      nextStep: applicants.nextStep,
+      nextStepDue: applicants.nextStepDue,
+      totalScore: applications.totalScore,
+      meetsRequirements: applications.meetsRequirements,
+      usBased: applicants.usBased,
+      daysInStage: sql<number>`floor(extract(epoch from (now() - coalesce((select max(created_at) from activities where application_id = ${applications.id} and type = 'stage_change'), ${applications.createdAt}))) / 86400)::int`,
+    })
+    .from(applications)
+    .innerJoin(applicants, eq(applications.applicantId, applicants.id))
+    .innerJoin(positions, eq(applications.positionId, positions.id))
+    .innerJoin(stages, eq(applications.stageId, stages.id))
+    .leftJoin(admins, eq(applications.ownerAdminId, admins.id))
+    .where(and(eq(applications.meetsRequirements, true), eq(applicants.usBased, true), notInArray(stages.key, [...TERMINAL_STAGE_KEYS])));
+
+  return sortInProcess(
+    rows.filter((row) => isInProcess(row)).map((row) => ({
+      ...row,
+      daysInStage: Math.max(0, Number(row.daysInStage) || 0),
+      nextStepDue: row.nextStepDue,
+    })),
+  );
 }
 
 export async function listEmailSettings() {

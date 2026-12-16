@@ -130,6 +130,33 @@ export async function assignOwnersAction(formData: FormData) {
   redirect("/applicants");
 }
 
+export async function updateNextStepAction(applicationId: string, formData: FormData) {
+  const admin = await requireAdmin();
+  const nextStep = String(formData.get("nextStep") ?? "").trim();
+  const nextStepDue = String(formData.get("nextStepDue") ?? "").trim();
+  const db = getDb();
+  const [current] = await db
+    .select({ applicantId: applications.applicantId })
+    .from(applications)
+    .where(eq(applications.id, applicationId))
+    .limit(1);
+  if (!current) redirect("/in-process");
+  await db
+    .update(applicants)
+    .set({ nextStep: nextStep || null, nextStepDue: nextStepDue || null })
+    .where(eq(applicants.id, current.applicantId));
+  await db.insert(activities).values({
+    applicationId,
+    adminId: admin.id,
+    actor: "admin",
+    type: "note",
+    body: nextStep ? `Next step set to ${nextStep}.` : "Next step cleared. The stage default will show.",
+  });
+  revalidatePath("/in-process");
+  revalidatePath(`/applications/${applicationId}`);
+  redirect(`/applications/${applicationId}`);
+}
+
 export async function addNoteAction(applicationId: string, formData: FormData) {
   const admin = await requireAdmin();
   const body = String(formData.get("body") ?? "").trim();
