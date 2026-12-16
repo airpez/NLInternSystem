@@ -13,8 +13,11 @@ import {
 import type { ColumnFiltersState, SortingState } from "@tanstack/table-core";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ownerFilterOptions } from "@/lib/owners";
 import type { ApplicantTableRow } from "@/server/queries";
+import { assignOwnersAction } from "@/server/actions";
 import { formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
 
 type TableRow = ApplicantTableRow & {
@@ -27,9 +30,11 @@ type TableRow = ApplicantTableRow & {
 export function ApplicantsTable({
   rows,
   showPosition,
+  admins,
 }: {
   rows: ApplicantTableRow[];
   showPosition: boolean;
+  admins: { id: string; name: string }[];
 }) {
   const data = useMemo<TableRow[]>(
     () =>
@@ -42,6 +47,7 @@ export function ApplicantsTable({
       })),
     [rows],
   );
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [sorting, setSorting] = useState<SortingState>([{ id: "lastActivityAt", desc: true }]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -128,7 +134,7 @@ export function ApplicantsTable({
 
   const visibleRows = sortWithRequirementsLast(table.getFilteredRowModel().rows, sorting);
   const stages = unique(data.map((row) => row.stage));
-  const owners = unique(data.map((row) => row.ownerFilter));
+  const owners = ownerFilterOptions(admins.map((admin) => admin.name));
 
   function setFilter(id: string, value: string) {
     setColumnFilters((current) => {
@@ -162,6 +168,25 @@ export function ApplicantsTable({
           options={["Meets requirements", "Doesn't meet requirements"]}
         />
       </div>
+      <form action={assignOwnersAction} className="flex flex-wrap items-center gap-2">
+        {Object.entries(selected)
+          .filter(([, on]) => on)
+          .map(([id]) => (
+            <input key={id} type="hidden" name="applicationId" value={id} />
+          ))}
+        <select name="ownerId" aria-label="Bulk owner" className="h-9 rounded-md border border-border bg-white px-3 text-sm">
+          <option value="">Choose an owner</option>
+          {admins.map((admin) => (
+            <option key={admin.id} value={admin.id}>
+              {admin.name}
+            </option>
+          ))}
+        </select>
+        <Button type="submit" variant="outline">
+          Assign owner to selected
+        </Button>
+        <p className="text-sm text-muted">{Object.values(selected).filter(Boolean).length} selected</p>
+      </form>
       <p className="text-sm text-muted">
         {visibleRows.length} shown. Applicants who don&apos;t meet requirements stay at the bottom and are never hidden.
       </p>
@@ -170,6 +195,7 @@ export function ApplicantsTable({
           <thead className="bg-[#f7f3ea] text-xs tracking-wide text-muted uppercase">
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
+                <th className="px-3 py-2" />
                 {group.headers
                   .filter((header) => header.column.id !== "meetsLabel")
                   .map((header) => {
@@ -198,7 +224,7 @@ export function ApplicantsTable({
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td className="px-3 py-8 text-muted" colSpan={showPosition ? 12 : 11}>
+                <td className="px-3 py-8 text-muted" colSpan={showPosition ? 13 : 12}>
                   No applicants match these filters.
                 </td>
               </tr>
@@ -208,6 +234,17 @@ export function ApplicantsTable({
                   key={row.id}
                   className={`border-t border-border ${row.original.meetsRequirements ? "" : "bg-[#fbf6ee]"}`}
                 >
+                  <td className="px-3 py-3 align-top">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${row.original.name}`}
+                      checked={Boolean(selected[row.original.applicationId])}
+                      onChange={(event) => {
+                        const applicationId = row.original.applicationId;
+                        setSelected((current) => ({ ...current, [applicationId]: event.target.checked }));
+                      }}
+                    />
+                  </td>
                   {row
                     .getVisibleCells()
                     .filter((cell) => cell.column.id !== "meetsLabel")

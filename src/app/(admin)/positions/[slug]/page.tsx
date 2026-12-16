@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { trackLabel } from "@/lib/tracks";
 import { updatePositionFormAction } from "@/server/actions";
-import { getPositionBySlug, listApplications } from "@/server/queries";
+import { getPositionBySlug, listActiveAdmins, listApplications } from "@/server/queries";
 
 export default function PositionPage({
   params,
@@ -38,7 +38,7 @@ async function PositionContent({
   const query = await searchParams;
   const position = await getPositionBySlug(slug);
   if (!position) notFound();
-  const rows = await listApplications(slug);
+  const [rows, admins] = await Promise.all([listApplications(slug), listActiveAdmins()]);
   const save = updatePositionFormAction.bind(null, position.id);
   return (
     <div className="space-y-6">
@@ -87,7 +87,7 @@ async function PositionContent({
           <Button type="submit">Save</Button>
         </form>
       </Card>
-      <ApplicantsTable rows={rows} showPosition={false} />
+      <ApplicantsTable rows={rows} showPosition={false} admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))} />
     </div>
   );
 }

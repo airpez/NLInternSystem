@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -96,6 +96,38 @@ export async function assignOwnerAction(applicationId: string, formData: FormDat
   revalidatePath(`/positions/${current.positionSlug}`);
   revalidatePath(`/applications/${applicationId}`);
   redirect(`/applications/${applicationId}`);
+}
+
+export async function assignOwnersAction(formData: FormData) {
+  const admin = await requireAdmin();
+  const ownerId = String(formData.get("ownerId") ?? "");
+  const ids = [...new Set(formData.getAll("applicationId").map((value) => String(value)).filter(Boolean))];
+  if (!ownerId || ids.length === 0) redirect("/applicants");
+  const db = getDb();
+  const [nextOwner] = await db
+    .select()
+    .from(admins)
+    .where(and(eq(admins.id, ownerId), eq(admins.active, true)))
+    .limit(1);
+  if (!nextOwner) redirect("/applicants");
+  const currentRows = await db
+    .select({ id: applications.id, ownerAdminId: applications.ownerAdminId })
+    .from(applications)
+    .where(inArray(applications.id, ids));
+  for (const row of currentRows) {
+    if (row.ownerAdminId === nextOwner.id) continue;
+    await db.update(applications).set({ ownerAdminId: nextOwner.id, lastActivityAt: new Date() }).where(eq(applications.id, row.id));
+    await db.insert(activities).values({
+      applicationId: row.id,
+      adminId: admin.id,
+      actor: "admin",
+      type: "owner_change",
+      body: `Owner set to ${nextOwner.name}.`,
+    });
+  }
+  revalidatePath("/applicants");
+  revalidatePath("/positions");
+  redirect("/applicants");
 }
 
 export async function addNoteAction(applicationId: string, formData: FormData) {
