@@ -66,3 +66,36 @@ create table if not exists public.ai_connection_events (
   label text not null default '',
   created_at timestamptz not null default now()
 );
+
+-- The Next.js server reads these tables through DATABASE_URL (the table owner),
+-- not the anon or authenticated API. key_ciphertext stays off PostgREST.
+
+drop trigger if exists ai_connections_set_updated_at on public.ai_connections;
+create trigger ai_connections_set_updated_at
+  before update on public.ai_connections
+  for each row execute function public.set_updated_at();
+
+revoke all on table public.ai_connections from anon;
+revoke all on table public.ai_connections from authenticated;
+grant select, insert, update, delete on table public.ai_connections to service_role;
+alter table public.ai_connections enable row level security;
+
+drop policy if exists ai_connections_allowlisted_admin_all on public.ai_connections;
+create policy ai_connections_allowlisted_admin_all
+  on public.ai_connections
+  for all
+  to authenticated
+  using (public.is_allowlisted_admin())
+  with check (public.is_allowlisted_admin());
+
+revoke all on table public.ai_connection_events from anon;
+grant select, insert, update, delete on table public.ai_connection_events to authenticated, service_role;
+alter table public.ai_connection_events enable row level security;
+
+drop policy if exists ai_connection_events_allowlisted_admin_all on public.ai_connection_events;
+create policy ai_connection_events_allowlisted_admin_all
+  on public.ai_connection_events
+  for all
+  to authenticated
+  using (public.is_allowlisted_admin())
+  with check (public.is_allowlisted_admin());
