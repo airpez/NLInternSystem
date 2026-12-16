@@ -1,12 +1,8 @@
-import Link from "next/link";
-
-import { PendingButton } from "@/components/pending-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import type { FactorDef, RubricRules } from "@/lib/rubric";
-import { displayScore, tierLabel, type FactorScore, type ScoreSnapshot } from "@/lib/rubric-score";
-import { acceptAiAction, overrideFactorAction, scoreOneAction } from "@/server/rubric-actions";
+import { type FactorScore, type ScoreSnapshot } from "@/lib/rubric-score";
+import { overrideFactorAction } from "@/server/rubric-actions";
 
 export function ScoreCard({
   applicationId,
@@ -20,32 +16,14 @@ export function ScoreCard({
   aiConfigured: boolean;
 }) {
   if (!rubric) {
-    return (
-      <Card className="p-4">
-        <h2 className="font-semibold" id="score">Score</h2>
-        <p className="mt-2 text-sm text-muted">This position has no rubric yet. Scores are labels only and never change the stage.</p>
-      </Card>
-    );
+    return <p className="text-sm text-muted">This position has no rubric yet. Scores are labels only and never change the stage.</p>;
   }
   return (
-    <Card className="space-y-4 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-semibold" id="score">Score</h2>
-          <p className="text-sm text-muted">
-            {rubric.title} · v{rubric.version}. A label only. It does not change the stage or send email.
-          </p>
-        </div>
-        <div className="text-right">
-          <ScoreTotal rules={rubric.rules} snapshot={snapshot} />
-        </div>
-      </div>
-      {snapshot?.previous ? (
-        <p className="text-sm">
-          Before {snapshot.previous.total ?? "—"} {snapshot.previous.tier ?? ""}. After {snapshot.total ?? "—"} {tierLabel(snapshot)}.
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
+    <div id="score">
+      <p className="text-xs text-muted">
+        {rubric.title} · v{rubric.version}. A label only. It does not change the stage or send email.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
         {snapshot?.flags.map((flag) => (
           <Badge key={flag.id} variant="warning">
             {flag.label}
@@ -58,32 +36,7 @@ export function ScoreCard({
         ))}
         {snapshot?.bank ? <Badge variant="accent">{snapshot.bank}, not ranked</Badge> : null}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {!snapshot ? (
-          <form action={scoreOneAction}>
-            <input name="applicationId" type="hidden" value={applicationId} />
-            <input name="rubricId" type="hidden" value={rubric.id} />
-            <PendingButton idle="Score with this rubric" pending="Asking the AI…" />
-          </form>
-        ) : null}
-        {snapshot && aiConfigured ? (
-          <form action={scoreOneAction}>
-            <input name="applicationId" type="hidden" value={applicationId} />
-            <input name="rubricId" type="hidden" value={rubric.id} />
-            <PendingButton idle="Re-run AI" pending="Asking the AI…" />
-          </form>
-        ) : null}
-        {snapshot?.aiInput?.factors.length ? (
-          <form action={acceptAiAction}>
-            <input name="applicationId" type="hidden" value={applicationId} />
-            <input name="rubricId" type="hidden" value={rubric.id} />
-            <Button type="submit" variant="outline">
-              Accept all
-            </Button>
-          </form>
-        ) : null}
-      </div>
-      <div className="space-y-4">
+      <div className="space-y-1">
         {rubric.factors.map((factor) => {
           const scored = snapshot?.factors.find((item) => item.key === factor.key) ?? null;
           const aiError = snapshot?.aiInput?.errors?.find((item) => item.key === factor.key)?.message;
@@ -99,17 +52,9 @@ export function ScoreCard({
           );
         })}
       </div>
-      {snapshot?.aiError ? <p className="text-sm text-warning">{snapshot.aiError}</p> : null}
-      {!aiConfigured ? (
-        <p className="text-sm text-muted">
-          Judgment factors stay blank until a person picks a level. No AI provider is configured, so nothing suggests them.
-        </p>
-      ) : snapshot?.aiInput && snapshot.aiElapsedMs != null ? (
-        <p className="text-sm text-muted">
-          AI suggested these levels in {(snapshot.aiElapsedMs / 1000).toFixed(1)}s. A reviewer pick replaces a suggestion. Nothing changes the stage.
-        </p>
-      ) : null}
-    </Card>
+      {snapshot?.aiError ? <p className="mt-2 text-sm text-warning">{snapshot.aiError}</p> : null}
+      {!aiConfigured ? <p className="mt-2 text-sm text-muted">No AI provider is configured, so nothing suggests a level.</p> : null}
+    </div>
   );
 }
 
@@ -128,11 +73,14 @@ function FactorRow({
 }) {
   const applied = scored?.applied;
   return (
-    <div className="border-t border-border pt-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-medium">{factor.name}</h3>
-        <p className="text-sm">{applied ? `${applied.points} / ${factor.maxPoints}` : "Needs a person"}</p>
-      </div>
+    <details className="border-t border-border py-2">
+      <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-2">
+        <span className="font-medium">{factor.name}</span>
+        <span className="text-sm text-muted">
+          {applied ? `${applied.points} / ${factor.maxPoints} · ${applied.label}` : `— / ${factor.maxPoints}`}
+        </span>
+      </summary>
+      <div className="mt-2 space-y-2">
       {factor.why ? <p className="text-sm text-muted">{factor.why}</p> : null}
       {scored?.ai ? (
         <p className="text-sm">
@@ -202,34 +150,7 @@ function FactorRow({
           ) : null}
         </form>
       )}
-    </div>
-  );
-}
-
-function ScoreTotal({ snapshot, rules }: { snapshot: ScoreSnapshot | null; rules: RubricRules }) {
-  if (!snapshot) {
-    return (
-      <>
-        <p className="text-2xl font-semibold">—</p>
-        <p className="text-sm">Not scored</p>
-      </>
-    );
-  }
-  const shown = displayScore(snapshot.factors, rules);
-  return (
-    <>
-      <p className="text-2xl font-semibold">
-        {shown.total}
-        {shown.aiSuggested ? (
-          <Link className="ml-2 align-middle text-xs font-normal text-muted underline" href="#score" title="AI-suggested, not yet reviewed">
-            AI
-          </Link>
-        ) : null}
-      </p>
-      <p className="text-sm">{shown.tier}</p>
-      {shown.missing > 0 ? (
-        <p className="text-xs text-warning">{shown.missing === 1 ? "1 factor missing" : `${shown.missing} factors missing`}</p>
-      ) : null}
-    </>
+      </div>
+    </details>
   );
 }

@@ -21,10 +21,12 @@ export function ApplicantDocuments({
   applicationId,
   documents,
   deleteError,
+  emptyLabel = "No documents yet.",
 }: {
   applicationId: string;
   documents: ApplicantDocumentItem[];
   deleteError: boolean;
+  emptyLabel?: string;
 }) {
   const [state, action, pending] = useActionState(uploadDocumentAction, null);
   const [dragging, setDragging] = useState(false);
@@ -85,7 +87,7 @@ export function ApplicantDocuments({
       </form>
 
       {documents.length === 0 ? (
-        <p className="text-sm text-muted">No documents yet.</p>
+        <p className="text-sm text-muted">{emptyLabel}</p>
       ) : (
         <ul className="divide-y divide-border text-sm">
           {documents.map((document) => (
