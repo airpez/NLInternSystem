@@ -35,8 +35,9 @@ begin
     values
       ('hands_on', $p0$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-Use the lowest level the evidence supports.
-If it is not stated, use the lowest level.
+Pick the level whose description best matches the evidence. Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If this factor is not addressed, use level id none (Nothing technical).
 Return that level's id.
 Never guess.
 Quote one short line.$p0$),
@@ -45,55 +46,64 @@ Form answers are extra context when they are present.
 This factor is a count of areas, not a level.
 Return how many of the listed areas the documents show. count must be one of 4, 3, 2, 1, 0.
 count is the number of areas. Do not return a level id, and do not return the point value.
+Do not round up.
+If none of the areas are addressed, count is 0.
 Never guess.
 Quote one short line.$p1$),
       ('availability', $p2$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-Use the lowest level the evidence supports.
-If it is not stated, use the lowest level.
+Pick the level whose description best matches the evidence. Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If this factor is not addressed, use level id not_stated (Not stated).
 Return that level's id.
 Never guess.
 Quote one short line.$p2$),
       ('level_stage', $p3$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-Use the lowest level the evidence supports.
-If it is not stated, use the lowest level.
+Pick the level whose description best matches the evidence. Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If this factor is not addressed, use level id not_stated (Year not stated).
 Return that level's id.
 Never guess.
 Quote one short line.$p3$),
       ('work_auth', $p4$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-Use the lowest level the evidence supports.
-If it is not stated, use the lowest level.
+Pick the level whose description best matches the evidence. Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If this factor is not addressed, use level id unknown (Unknown).
 Return that level's id.
 Never guess.
 Quote one short line.$p4$),
       ('applied_for', $p5$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-Use the lowest level the evidence supports.
-If it is not stated, use the lowest level.
+Pick the level whose description best matches the evidence. Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If this factor is not addressed, use level id full_time_only (Full-time only).
 Return that level's id.
 Never guess.
 Quote one short line.$p5$),
       ('materials', $p6$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-This factor has parts. Pick one level id for every part.
-The parts are resume, note.
-Use the lowest level the evidence supports for each part.
-If a part is not stated, use that part's lowest level.
+This factor has parts. For each part, pick the level whose description best matches the evidence.
+Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If Resume (resume) is not addressed, use level id none (None).
+If Note (note) is not addressed, use level id generic (Generic).
 Never guess.
 Quote one short line.$p6$),
       ('liberty', $p7$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-Use the lowest level the evidence supports.
-If it is not stated, use the lowest level.
+Pick the level whose description best matches the evidence. Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If this factor is not addressed, use level id no (Not Liberty).
 Return that level's id.
 Never guess.
 Quote one short line.$p7$),
       ('overqualified', $p8$Score this one factor from the uploaded documents.
 Form answers are extra context when they are present.
-Use the lowest level the evidence supports.
-If it is not stated, use the lowest level.
+Pick the level whose description best matches the evidence. Do not round up.
+Never apply a negative level unless you quote a line that supports it.
+If this factor is not addressed, use level id none (No deduction).
 Return that level's id.
 Never guess.
 Quote one short line.$p8$)
