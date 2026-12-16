@@ -276,6 +276,7 @@ export const emailTemplates = pgTable("email_templates", {
   key: text("key").notNull().unique(),
   subject: text("subject").notNull(),
   body: text("body").notNull(),
+  audience: text("audience").notNull().default("applicant"),
   active: boolean("active").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

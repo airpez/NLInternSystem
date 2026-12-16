@@ -18,6 +18,17 @@ export const SAMPLE_MERGE_VALUES: Record<MergeField, string> = {
   owner_name: "Sample Admin",
 };
 
+export const EMAIL_AUDIENCES = ["internal", "applicant"] as const;
+export type EmailAudience = (typeof EMAIL_AUDIENCES)[number];
+
+export function parseEmailAudience(value: string | null | undefined): EmailAudience {
+  return value === "internal" ? "internal" : "applicant";
+}
+
+export function audienceLabel(audience: string | null | undefined) {
+  return parseEmailAudience(audience) === "internal" ? "Internal" : "To applicant";
+}
+
 export type EmailEvent = "form_submitted" | "stage_entered" | "manual";
 
 export type EmailRuleMatch = {
