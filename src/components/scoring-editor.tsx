@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +20,7 @@ import {
   type RubricRules,
   type SumPart,
 } from "@/lib/rubric";
+import { unmappedFormQuestions } from "@/lib/form-question-changes";
 import { scoreRubric, tierLabel, type ScoreSubject } from "@/lib/rubric-score";
 import { approveRubricAction, copyRubricAction, rescorePositionAction, saveRubricAction } from "@/server/rubric-actions";
 
@@ -58,6 +60,7 @@ export function ScoringEditor({
   const [rules, setRules] = useState<RubricRules>(rubric.rules ?? emptyRules());
   const [previewId, setPreviewId] = useState(previews[0]?.applicationId ?? "");
   const max = positiveMax(factors);
+  const unmapped = unmappedFormQuestions(formFields, factors);
   const payload = JSON.stringify({ title, factors: factors.map(withDerivedMax), rules });
   const preview = previews.find((item) => item.applicationId === previewId) ?? previews[0];
   const scored = useMemo(() => {
@@ -90,6 +93,16 @@ export function ScoringEditor({
       <p className="text-sm text-muted">
         Tiers, cutoffs, and flags are labels only. Saving a rubric never changes a stage, never rejects anyone, and never sends email. {aiReason}
       </p>
+      {unmapped.length ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {unmapped.map((field) => (
+            <span key={field.key} className="inline-flex items-center gap-1 rounded-md bg-[#f7f3ea] px-2 py-1">
+              {field.label}
+              <Badge variant="neutral">Unmapped</Badge>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {factors.map((factor, index) => (
         <fieldset key={`${factor.key}-${index}`} className="space-y-2 rounded-md border border-border p-3" disabled={locked}>
           <div className="grid gap-2 md:grid-cols-[1.4fr_160px_80px]">
