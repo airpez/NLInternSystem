@@ -92,7 +92,9 @@ export function ApplicantsTable({
         <ScoreCell
           applicationId={row.original.applicationId}
           enabled={aiConfigured && Boolean(row.original.rubricId)}
+          aiSuggested={row.original.aiSuggested}
           kind={row.original.scoreKind}
+          missing={row.original.missingFactors}
           reason={scoreButtonReason(aiConfigured, Boolean(row.original.rubricId), aiReason)}
           rubricId={row.original.rubricId}
           text={row.original.scoreText}

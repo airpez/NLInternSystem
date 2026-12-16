@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { jeremyRubric, positiveMax } from "@/lib/rubric";
 import {
   combineDocumentText,
+  clampDisplayedScore,
   compareScoreOrder,
+  displayScore,
   judgmentPrompt,
   scoreRubric,
   type ReviewerPicks,
@@ -314,5 +316,47 @@ describe("position rubric", () => {
     expect(hands?.applied?.points).toBe(0);
     expect(overridden.tier).toBe("Not eligible");
     expect(overridden.cutoffs.map((cutoff) => cutoff.id)).toContain("X3");
+  });
+
+  it("displays a mixed reviewer and AI total, counts a miss as 0, and clamps to 1..100", () => {
+    const ai = {
+      factors: [
+        { key: "hands_on", levelId: "both", reason: "Both.", evidence: "Docker and an LLM." },
+        { key: "tech_stack", count: 4, reason: "Four.", evidence: "Docker, Python, LLM, pipeline." },
+        { key: "availability", levelId: "feb", reason: "February.", evidence: "Available February 1." },
+        { key: "level_stage", levelId: "early_grad", reason: "Early.", evidence: "M.S. 2027." },
+        { key: "work_auth", levelId: "authorized", reason: "Authorized.", evidence: "Authorized to work in the US." },
+        { key: "applied_for", levelId: "internship", reason: "Internship.", evidence: "Applying for the internship." },
+        { key: "materials", parts: { resume: "file", note: "specific" }, reason: "Specific.", evidence: "Built the pipeline." },
+        { key: "liberty", levelId: "no", reason: "Other school.", evidence: "State University." },
+        { key: "overqualified", levelId: "none", reason: "No deduction.", evidence: "Intern, 2025." },
+      ],
+      flagIds: [],
+    };
+    const mixed = scoreRubric({ rubric, subject: subject(), ai, picks: picks({ hands_on: "one" }) });
+    const shown = displayScore(mixed.factors, rubric.rules);
+    expect(mixed.complete).toBe(true);
+    expect(shown.total).toBe(87);
+    expect(shown.tier).toBe("Interview");
+    expect(shown.aiSuggested).toBe(true);
+    expect(shown.missing).toBe(0);
+
+    const missed = scoreRubric({
+      rubric,
+      subject: subject(),
+      ai: { factors: ai.factors.filter((factor) => factor.key !== "tech_stack"), flagIds: [] },
+    });
+    expect(missed.complete).toBe(false);
+    expect(missed.total).toBeNull();
+    const open = displayScore(missed.factors, rubric.rules);
+    expect(open.total).toBe(80);
+    expect(open.missing).toBe(1);
+    expect(open.tier).toBe("Interview");
+
+    const late = scoreRubric({ rubric, subject: subject(), ai, picks: picks({ availability: "summer_2027" }) });
+    expect(displayScore(late.factors, rubric.rules)).toMatchObject({ total: 79, tier: "Maybe" });
+    expect(clampDisplayedScore(140)).toBe(100);
+    expect(clampDisplayedScore(-20)).toBe(1);
+    expect(clampDisplayedScore(0)).toBe(1);
   });
 });
