@@ -1,7 +1,7 @@
 export const STAGE_LABELS: Record<string, string> = {
   new: "New",
   screening: "Screening",
-  task_sent: "Task sent",
+  task_sent: "Communication sent",
   interview: "Interview",
   offer: "Offer",
   hired: "Hired",
