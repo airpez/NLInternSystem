@@ -2,7 +2,7 @@ import "server-only";
 
 import { grokReasoningEffort } from "@/lib/ai-settings";
 import type { FactorDef, RubricDraft } from "@/lib/rubric";
-import { factorJudgmentPrompt, parseFactorSuggestion } from "@/lib/rubric-ai";
+import { factorJudgmentPrompt, parseFactorSuggestion, unusableFactorMessage } from "@/lib/rubric-ai";
 import type { AiFactorSuggestion, AiScoreSuggestion, ScoreSubject } from "@/lib/rubric-score";
 import { AiRequestError, loadAiRuntime, sendChatPrompt } from "@/server/ai-client";
 
@@ -76,7 +76,7 @@ async function suggestFactor(
   batch: AbortSignal,
 ): Promise<{ suggestion: AiFactorSuggestion | null; error: string | null }> {
   const prompt = factorJudgmentPrompt(factor, subject);
-  let lastError = "The model did not return a usable level.";
+  let lastError = unusableFactorMessage(factor);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (batch.aborted) return { suggestion: null, error: "Stopped after 75s." };
     const ask = attempt === 0 ? prompt : `${prompt}\n\nThe last reply was not usable JSON. Return only the JSON object.`;
@@ -93,9 +93,9 @@ async function suggestFactor(
       try {
         const suggestion = parseFactorSuggestion(result.text, factor);
         if (suggestion) return { suggestion, error: null };
-        lastError = "The model did not return a usable level.";
+        lastError = unusableFactorMessage(factor, result.text);
       } catch {
-        lastError = "The model did not return JSON.";
+        lastError = unusableFactorMessage(factor, result.text);
       }
     } catch (error) {
       const message = error instanceof AiRequestError ? error.message : "The AI request failed.";
