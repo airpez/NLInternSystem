@@ -104,6 +104,19 @@ export function validateSubmission(fields: FormFieldInput[], values: Record<stri
   return { ok: errors.length === 0, errors, answers };
 }
 
+/** Keep the existing sort numbers and assign them in the new order. Same result as the up and down swaps. */
+export function reassignedSortOrders(
+  rows: { id: string; sortOrder: number }[],
+  orderedIds: string[],
+): { id: string; sortOrder: number }[] | null {
+  if (orderedIds.length !== rows.length) return null;
+  if (new Set(orderedIds).size !== orderedIds.length) return null;
+  const known = new Set(rows.map((row) => row.id));
+  if (orderedIds.some((id) => !known.has(id))) return null;
+  const orders = rows.map((row) => row.sortOrder).sort((a, b) => a - b);
+  return orderedIds.map((id, index) => ({ id, sortOrder: orders[index] ?? index }));
+}
+
 export function allowFormSubmit(key: string, now = Date.now()) {
   const recent = (hits.get(key) ?? []).filter((time) => now - time < WINDOW_MS);
   if (recent.length >= MAX_SUBMITS) {

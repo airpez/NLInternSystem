@@ -12,6 +12,7 @@ import {
   allowFormSubmit,
   defaultInternshipFields,
   fieldMapFromFields,
+  reassignedSortOrders,
   validateSubmission,
   type FormFieldInput,
 } from "@/lib/native-form";
@@ -113,6 +114,23 @@ export async function moveFormFieldAction(formId: string, fieldId: string, direc
   const other = rows[swap];
   await db.update(formFields).set({ sortOrder: other.sortOrder }).where(eq(formFields.id, current.id));
   await db.update(formFields).set({ sortOrder: current.sortOrder }).where(eq(formFields.id, other.id));
+  await touchForm(formId);
+}
+
+export async function reorderFormFieldsAction(formId: string, orderedIds: string[]) {
+  await requireAdmin();
+  const db = getDb();
+  const rows = await db.select().from(formFields).where(eq(formFields.formId, formId)).orderBy(asc(formFields.sortOrder));
+  const next = reassignedSortOrders(
+    rows.map((row) => ({ id: row.id, sortOrder: row.sortOrder })),
+    orderedIds,
+  );
+  if (!next) return;
+  for (const row of next) {
+    const current = rows.find((item) => item.id === row.id);
+    if (!current || current.sortOrder === row.sortOrder) continue;
+    await db.update(formFields).set({ sortOrder: row.sortOrder }).where(eq(formFields.id, row.id));
+  }
   await touchForm(formId);
 }
 
