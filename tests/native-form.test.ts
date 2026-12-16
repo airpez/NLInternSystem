@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allowFormSubmit, defaultInternshipFields, fieldMapFromFields, reassignedSortOrders, validateSubmission } from "@/lib/native-form";
+import { allowFormSubmit, defaultInternshipFields, fieldMapFromFields, reassignedSortOrders, uniqueFormFieldKey, validateSubmission } from "@/lib/native-form";
 
 describe("native form", () => {
   it("requires mapped answers and rejects a bad email", () => {
@@ -29,6 +29,14 @@ describe("native form", () => {
     expect(good.answers.email).toBe("ada@example.com");
     expect(fieldMapFromFields(fields).email).toBe("email");
     expect(fieldMapFromFields(fields).why).toBeUndefined();
+  });
+
+  it("keeps form field keys unique", () => {
+    expect(uniqueFormFieldKey("Link - Additional", [])).toBe("link_additional");
+    expect(uniqueFormFieldKey("Link - Additional", ["link_additional"])).toBe("link_additional_2");
+    expect(uniqueFormFieldKey("Link - Additional", ["link_additional", "link_additional_2"])).toBe("link_additional_3");
+    expect(uniqueFormFieldKey("!!!", [])).toBe("question");
+    expect(uniqueFormFieldKey("!!!", ["question"])).toBe("question_2");
   });
 
   it("reassigns the same sort numbers when a question is dragged", () => {

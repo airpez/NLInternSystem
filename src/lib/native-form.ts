@@ -104,6 +104,21 @@ export function validateSubmission(fields: FormFieldInput[], values: Record<stri
   return { ok: errors.length === 0, errors, answers };
 }
 
+/** Pick a form field key from a label. A taken base becomes base_2, base_3, and so on. */
+export function uniqueFormFieldKey(label: string, existingKeys: Iterable<string>) {
+  const base =
+    label
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || "question";
+  const taken = new Set(existingKeys);
+  if (!taken.has(base)) return base;
+  let suffix = 2;
+  while (taken.has(`${base}_${suffix}`)) suffix += 1;
+  return `${base}_${suffix}`;
+}
+
 /** Keep the existing sort numbers and assign them in the new order. Same result as the up and down swaps. */
 export function reassignedSortOrders(
   rows: { id: string; sortOrder: number }[],
