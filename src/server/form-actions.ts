@@ -43,7 +43,7 @@ export async function createTemplateFormAction(positionId: string) {
     .values({
       positionId,
       title: `${position.title} application`,
-      intro: "Tell us a little about you. We read every application.",
+      intro: "Tell us a little about you.",
       status: "draft",
       publicSlug: slug,
       createdBy: admin.id,
