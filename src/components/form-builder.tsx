@@ -1,5 +1,17 @@
 "use client";
 
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { GripVertical } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -9,6 +21,7 @@ import {
   createTemplateFormAction,
   deleteFormFieldAction,
   moveFormFieldAction,
+  reorderFormFieldsAction,
   setFormStatusAction,
 } from "@/server/form-actions";
 
@@ -35,6 +48,10 @@ export function FormBuilder({
   fields: FieldRow[];
 }) {
   const [copied, setCopied] = useState(false);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   if (!form) {
     return (
       <form action={createTemplateFormAction.bind(null, positionId)}>
@@ -79,25 +96,15 @@ export function FormBuilder({
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <ol className="space-y-2">
-        {fields.map((field, index) => (
-          <li key={field.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
-            <div>
-              <p className="font-medium">{field.label}{field.required ? " *" : ""}</p>
-              <p className="text-muted">{field.fieldType}{field.mapsTo ? ` → ${field.mapsTo}` : " → answers only"}</p>
-            </div>
-            <div className="flex gap-2">
-              {index > 0 ? (
-                <form action={moveFormFieldAction.bind(null, form.id, field.id, "up")}><Button type="submit" variant="outline">Up</Button></form>
-              ) : null}
-              {index < fields.length - 1 ? (
-                <form action={moveFormFieldAction.bind(null, form.id, field.id, "down")}><Button type="submit" variant="outline">Down</Button></form>
-              ) : null}
-              <form action={deleteFormFieldAction.bind(null, form.id, field.id)}><Button type="submit" variant="outline">Delete</Button></form>
-            </div>
-          </li>
-        ))}
-      </ol>
+      <DndContext id={`form-fields-${form.id}`} sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => onDragEnd(form.id, fields, event)}>
+        <SortableContext items={fields.map((field) => field.id)} strategy={verticalListSortingStrategy}>
+          <ol className="space-y-2">
+            {fields.map((field, index) => (
+              <SortableField key={field.id} field={field} index={index} total={fields.length} formId={form.id} />
+            ))}
+          </ol>
+        </SortableContext>
+      </DndContext>
       <form action={addFormFieldAction.bind(null, form.id)} className="grid gap-2 md:grid-cols-4">
         <input name="label" aria-label="Field label" placeholder="Label" required className="h-9 rounded-md border border-border px-3 text-sm" />
         <select name="fieldType" aria-label="Field type" className="h-9 rounded-md border border-border px-3 text-sm">
@@ -114,5 +121,79 @@ export function FormBuilder({
       </form>
       <p className="text-xs text-muted">Preview the public page at {publicPath} after you publish. Position: {positionSlug}</p>
     </div>
+  );
+}
+
+function onDragEnd(formId: string, fields: FieldRow[], event: DragEndEvent) {
+  const { active, over } = event;
+  if (!over || active.id === over.id) return;
+  const ids = fields.map((field) => field.id);
+  const oldIndex = ids.indexOf(String(active.id));
+  const newIndex = ids.indexOf(String(over.id));
+  if (oldIndex < 0 || newIndex < 0) return;
+  void reorderFormFieldsAction(formId, arrayMove(ids, oldIndex, newIndex));
+}
+
+function SortableField({
+  field,
+  index,
+  total,
+  formId,
+}: {
+  field: FieldRow;
+  index: number;
+  total: number;
+  formId: string;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: field.id });
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-sm ${isDragging ? "opacity-70" : ""}`}
+    >
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-[#f7f3ea]"
+          aria-label={`Drag to reorder ${field.label}`}
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="size-4" aria-hidden />
+        </button>
+        <div>
+          <p className="font-medium">
+            {field.label}
+            {field.required ? " *" : ""}
+          </p>
+          <p className="text-muted">
+            {field.fieldType}
+            {field.mapsTo ? ` → ${field.mapsTo}` : " → answers only"}
+          </p>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        {index > 0 ? (
+          <form action={moveFormFieldAction.bind(null, formId, field.id, "up")}>
+            <Button type="submit" variant="outline">
+              Up
+            </Button>
+          </form>
+        ) : null}
+        {index < total - 1 ? (
+          <form action={moveFormFieldAction.bind(null, formId, field.id, "down")}>
+            <Button type="submit" variant="outline">
+              Down
+            </Button>
+          </form>
+        ) : null}
+        <form action={deleteFormFieldAction.bind(null, formId, field.id)}>
+          <Button type="submit" variant="outline">
+            Delete
+          </Button>
+        </form>
+      </div>
+    </li>
   );
 }

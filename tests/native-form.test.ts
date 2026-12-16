@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { allowFormSubmit, defaultInternshipFields, fieldMapFromFields, validateSubmission } from "@/lib/native-form";
+import { allowFormSubmit, defaultInternshipFields, fieldMapFromFields, reassignedSortOrders, validateSubmission } from "@/lib/native-form";
 
 describe("native form", () => {
   it("requires mapped answers and rejects a bad email", () => {
@@ -29,6 +29,26 @@ describe("native form", () => {
     expect(good.answers.email).toBe("ada@example.com");
     expect(fieldMapFromFields(fields).email).toBe("email");
     expect(fieldMapFromFields(fields).why).toBeUndefined();
+  });
+
+  it("reassigns the same sort numbers when a question is dragged", () => {
+    const rows = [
+      { id: "name", sortOrder: 10 },
+      { id: "email", sortOrder: 20 },
+      { id: "school", sortOrder: 30 },
+    ];
+    expect(reassignedSortOrders(rows, ["email", "name", "school"])).toEqual([
+      { id: "email", sortOrder: 10 },
+      { id: "name", sortOrder: 20 },
+      { id: "school", sortOrder: 30 },
+    ]);
+    expect(reassignedSortOrders(rows, ["school", "name", "email"])).toEqual([
+      { id: "school", sortOrder: 10 },
+      { id: "name", sortOrder: 20 },
+      { id: "email", sortOrder: 30 },
+    ]);
+    expect(reassignedSortOrders(rows, ["name", "email"])).toBeNull();
+    expect(reassignedSortOrders(rows, ["name", "email", "missing"])).toBeNull();
   });
 
   it("rate limits a noisy client", () => {
