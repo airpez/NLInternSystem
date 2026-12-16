@@ -27,6 +27,7 @@ export function PositionTabs({
     const value = positionTab(next);
     const params = new URLSearchParams(searchParams.toString());
     params.set("tab", value);
+    for (const key of ["formNotice", "added", "changed", "removed", "lost", "hasRubric"]) params.delete(key);
     router.push(`${pathname}?${params.toString()}`);
   }
 

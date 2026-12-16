@@ -23,6 +23,7 @@ import {
   moveFormFieldAction,
   reorderFormFieldsAction,
   setFormStatusAction,
+  updateFormFieldAction,
 } from "@/server/form-actions";
 
 type FieldRow = {
@@ -34,6 +35,7 @@ type FieldRow = {
   fieldType: string;
   required: boolean;
   mapsTo: string | null;
+  options: string[] | null;
 };
 
 export function FormBuilder({
@@ -194,6 +196,29 @@ function SortableField({
           </Button>
         </form>
       </div>
+      <details className="w-full">
+        <summary className="cursor-pointer text-xs text-muted">Edit question</summary>
+        <form action={updateFormFieldAction.bind(null, formId, field.id)} className="mt-2 grid gap-2 md:grid-cols-3">
+          <input name="label" aria-label={`Label for ${field.label}`} defaultValue={field.label} required className="h-9 rounded-md border border-border px-3 text-sm" />
+          <select name="fieldType" aria-label={`Type for ${field.label}`} defaultValue={field.fieldType} className="h-9 rounded-md border border-border px-3 text-sm">
+            {FORM_FIELD_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+          <input
+            name="options"
+            aria-label={`Options for ${field.label}`}
+            defaultValue={(field.options ?? []).join(", ")}
+            placeholder="Options, comma separated"
+            className="h-9 rounded-md border border-border px-3 text-sm"
+          />
+          <Button type="submit" variant="outline">
+            Save question
+          </Button>
+        </form>
+      </details>
     </li>
   );
 }

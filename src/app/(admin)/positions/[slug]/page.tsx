@@ -7,6 +7,7 @@ import { EmploymentTypeField } from "@/components/employment-type-field";
 import { FormBuilder } from "@/components/form-builder";
 import { FormbricksHelp } from "@/components/formbricks-help";
 import { PositionTabs } from "@/components/position-tabs";
+import { RubricUpdatePrompt } from "@/components/rubric-update-prompt";
 import { ScoringEditor } from "@/components/scoring-editor";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,7 +31,18 @@ export default function PositionPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; rescored?: string; tab?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    saved?: string;
+    rescored?: string;
+    tab?: string;
+    formNotice?: string;
+    hasRubric?: string;
+    added?: string | string[];
+    changed?: string | string[];
+    removed?: string | string[];
+    lost?: string | string[];
+  }>;
 }) {
   return (
     <Suspense fallback={<p className="text-sm text-muted">Loading position…</p>}>
@@ -44,7 +56,18 @@ async function PositionContent({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; rescored?: string; tab?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    saved?: string;
+    rescored?: string;
+    tab?: string;
+    formNotice?: string;
+    hasRubric?: string;
+    added?: string | string[];
+    changed?: string | string[];
+    removed?: string | string[];
+    lost?: string | string[];
+  }>;
 }) {
   const { slug } = await params;
   const query = await searchParams;
@@ -92,6 +115,16 @@ async function PositionContent({
       {query.error === "rubric-locked" ? <p className="text-sm text-warning">Only a draft rubric can be edited. Copy it to a new draft first.</p> : null}
       {query.saved === "rubric" ? <p className="text-sm text-muted">Draft saved. Scores were not changed.</p> : null}
       {query.saved === "approved" ? <p className="text-sm text-muted">Rubric approved. Re-score when you want new totals. Stages stay as they are.</p> : null}
+      {query.formNotice === "1" ? (
+        <RubricUpdatePrompt
+          added={listParam(query.added)}
+          changed={listParam(query.changed)}
+          hasRubric={query.hasRubric === "1"}
+          lostFactors={listParam(query.lost)}
+          removed={listParam(query.removed)}
+          slug={position.slug}
+        />
+      ) : null}
       <PositionTabs
         applicantCount={rows.length}
         tab={tab}
@@ -206,4 +239,9 @@ async function PositionContent({
       />
     </div>
   );
+}
+
+function listParam(value: string | string[] | undefined) {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
 }

@@ -9,6 +9,13 @@ import { getDb } from "@/db";
 import { formFields, forms, positions } from "@/db/schema";
 import { validateApplicantUpload } from "@/lib/documents";
 import {
+  factorsLosingFormKeys,
+  formKeysOnFactor,
+  formQuestionChanges,
+  shouldOfferRubricUpdate,
+  type FormQuestionSnapshot,
+} from "@/lib/form-question-changes";
+import {
   allowFormSubmit,
   defaultInternshipFields,
   fieldMapFromFields,
@@ -16,6 +23,7 @@ import {
   validateSubmission,
   type FormFieldInput,
 } from "@/lib/native-form";
+import { editableRubric, listPositionRubrics } from "@/server/rubric-store";
 import { slugify } from "@/lib/utils";
 import { requireAdmin } from "@/server/auth";
 import { insertApplicantDocument } from "@/server/document-storage";
@@ -55,7 +63,10 @@ export async function createTemplateFormAction(positionId: string) {
     })),
   );
   revalidatePath(`/positions/${position.slug}`);
-  redirect(`/positions/${position.slug}`);
+  const questions = defaultInternshipFields().map((field) => field.label);
+  const rubrics = await listPositionRubrics(positionId);
+  const hasRubric = Boolean(await editableRubric(rubrics));
+  redirect(noticePath(position.slug, { added: questions, changed: [], removed: [], lost: [] }, hasRubric));
 }
 
 export async function setFormStatusAction(formId: string, status: "draft" | "published" | "closed") {
@@ -100,7 +111,7 @@ export async function addFormFieldAction(formId: string, formData: FormData) {
     mapsTo,
     options: null,
   });
-  await touchForm(formId);
+  await finishFormEdit(formId, { added: [label], changed: [], removed: [], lost: [] });
 }
 
 export async function moveFormFieldAction(formId: string, fieldId: string, direction: "up" | "down") {
@@ -134,10 +145,61 @@ export async function reorderFormFieldsAction(formId: string, orderedIds: string
   await touchForm(formId);
 }
 
+export async function updateFormFieldAction(formId: string, fieldId: string, formData: FormData) {
+  await requireAdmin();
+  const db = getDb();
+  const [current] = await db
+    .select()
+    .from(formFields)
+    .where(and(eq(formFields.id, fieldId), eq(formFields.formId, formId)))
+    .limit(1);
+  if (!current) {
+    await touchForm(formId);
+    return;
+  }
+  const label = String(formData.get("label") ?? "").trim();
+  const fieldType = String(formData.get("fieldType") ?? current.fieldType);
+  const options = parseOptions(String(formData.get("options") ?? ""));
+  const storedOptions = fieldType === "select" || fieldType === "multi_select" ? options : null;
+  if (!label) {
+    await touchForm(formId);
+    return;
+  }
+  const diff = formQuestionChanges([snapshotOf(current)], [
+    { key: current.key, label, fieldType, options: storedOptions },
+  ]);
+  await db
+    .update(formFields)
+    .set({ label, fieldType, options: storedOptions })
+    .where(eq(formFields.id, current.id));
+  if (!shouldOfferRubricUpdate(diff, [])) {
+    await touchForm(formId);
+    return;
+  }
+  await finishFormEdit(formId, { added: diff.added, changed: diff.changed, removed: [], lost: [] });
+}
+
 export async function deleteFormFieldAction(formId: string, fieldId: string) {
   await requireAdmin();
-  await getDb().delete(formFields).where(and(eq(formFields.id, fieldId), eq(formFields.formId, formId)));
-  await touchForm(formId);
+  const db = getDb();
+  const [current] = await db
+    .select()
+    .from(formFields)
+    .where(and(eq(formFields.id, fieldId), eq(formFields.formId, formId)))
+    .limit(1);
+  const [form] = current ? await db.select().from(forms).where(eq(forms.id, formId)).limit(1) : [];
+  const lost = form && current ? await lostFactorNames(form.positionId, [current.key]) : [];
+  await db.delete(formFields).where(and(eq(formFields.id, fieldId), eq(formFields.formId, formId)));
+  if (!current || lost.length === 0) {
+    await touchForm(formId);
+    return;
+  }
+  await finishFormEdit(formId, {
+    added: [],
+    changed: [],
+    removed: [current.label],
+    lost,
+  });
 }
 
 export async function submitPublicForm(_previous: { errors: string[] } | null, formData: FormData) {
@@ -213,11 +275,73 @@ export async function submitPublicForm(_previous: { errors: string[] } | null, f
 }
 
 async function touchForm(formId: string) {
+  const slug = await positionSlugForForm(formId);
+  revalidatePath(`/positions/${slug}`);
+  redirect(`/positions/${slug}?tab=form`);
+}
+
+async function finishFormEdit(
+  formId: string,
+  notice: { added: string[]; changed: string[]; removed: string[]; lost: string[] },
+) {
   const db = getDb();
   const [form] = await db.select().from(forms).where(eq(forms.id, formId)).limit(1);
   const [position] = form ? await db.select().from(positions).where(eq(positions.id, form.positionId)).limit(1) : [];
-  revalidatePath(`/positions/${position?.slug ?? ""}`);
-  redirect(`/positions/${position?.slug ?? ""}`);
+  const slug = position?.slug ?? "";
+  revalidatePath(`/positions/${slug}`);
+  const rubrics = form ? await listPositionRubrics(form.positionId) : [];
+  const hasRubric = Boolean(await editableRubric(rubrics));
+  if (shouldOfferRubricUpdate({ added: notice.added, changed: notice.changed, removed: notice.removed.map((label) => ({ key: "", label })) }, notice.lost)) {
+    redirect(noticePath(slug, notice, hasRubric));
+  }
+  redirect(`/positions/${slug}?tab=form`);
+}
+
+function noticePath(
+  slug: string,
+  notice: { added: string[]; changed: string[]; removed: string[]; lost: string[] },
+  hasRubric: boolean,
+) {
+  const params = new URLSearchParams({ tab: "form", formNotice: "1", hasRubric: hasRubric ? "1" : "0" });
+  for (const label of notice.added) params.append("added", label);
+  for (const label of notice.changed) params.append("changed", label);
+  for (const label of notice.removed) params.append("removed", label);
+  for (const name of notice.lost) params.append("lost", name);
+  return `/positions/${slug}?${params.toString()}`;
+}
+
+async function positionSlugForForm(formId: string) {
+  const db = getDb();
+  const [form] = await db.select().from(forms).where(eq(forms.id, formId)).limit(1);
+  const [position] = form ? await db.select().from(positions).where(eq(positions.id, form.positionId)).limit(1) : [];
+  return position?.slug ?? "";
+}
+
+async function lostFactorNames(positionId: string, removedKeys: string[]) {
+  const rubrics = await listPositionRubrics(positionId);
+  const rubric = await editableRubric(rubrics);
+  if (!rubric) return [];
+  return factorsLosingFormKeys(
+    rubric.factors.map((factor) => ({ name: factor.name, keys: formKeysOnFactor(factor) })),
+    removedKeys,
+  );
+}
+
+function snapshotOf(field: typeof formFields.$inferSelect): FormQuestionSnapshot {
+  return {
+    key: field.key,
+    label: field.label,
+    fieldType: field.fieldType,
+    options: field.options ?? null,
+  };
+}
+
+function parseOptions(value: string) {
+  const options = value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return options.length ? options : null;
 }
 
 function toInput(field: typeof formFields.$inferSelect): FormFieldInput {
