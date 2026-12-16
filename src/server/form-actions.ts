@@ -13,6 +13,7 @@ import {
   defaultInternshipFields,
   fieldMapFromFields,
   reassignedSortOrders,
+  uniqueFormFieldKey,
   validateSubmission,
   type FormFieldInput,
 } from "@/lib/native-form";
@@ -81,9 +82,10 @@ export async function addFormFieldAction(formId: string, formData: FormData) {
   const label = String(formData.get("label") ?? "").trim();
   const fieldType = String(formData.get("fieldType") ?? "text");
   const mapsTo = String(formData.get("mapsTo") ?? "").trim() || null;
-  const key = slugify(label).replace(/-/g, "_");
-  if (!label || !key) redirect("/positions");
+  if (!label) redirect("/positions");
   const db = getDb();
+  const existing = await db.select({ key: formFields.key }).from(formFields).where(eq(formFields.formId, formId));
+  const key = uniqueFormFieldKey(label, existing.map((field) => field.key));
   const [last] = await db
     .select({ sortOrder: formFields.sortOrder })
     .from(formFields)
