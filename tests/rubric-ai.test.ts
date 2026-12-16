@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { grokReasoningEffort } from "@/lib/ai-settings";
-import { factorJudgmentPrompt, parseAiSuggestion, parseFactorSuggestion, unusableFactorMessage } from "@/lib/rubric-ai";
+import { factorJudgmentPrompt, notStatedLevelId, parseAiSuggestion, parseFactorSuggestion, unusableFactorMessage } from "@/lib/rubric-ai";
 import { jeremyRubric } from "@/lib/rubric";
 import type { ScoreSubject } from "@/lib/rubric-score";
 
@@ -29,6 +29,24 @@ const subject: ScoreSubject = {
 };
 
 describe("rubric AI suggestion", () => {
+  it("defaults an unanswered factor to not-stated, unknown, or no deduction", () => {
+    const availability = rubric.factors.find((factor) => factor.key === "availability");
+    const work = rubric.factors.find((factor) => factor.key === "work_auth");
+    const deduction = rubric.factors.find((factor) => factor.key === "overqualified");
+    const hands = rubric.factors.find((factor) => factor.key === "hands_on");
+    if (!availability || !work || !deduction || !hands) throw new Error("missing factors");
+    expect(notStatedLevelId(availability.levels, availability.style)).toBe("not_stated");
+    expect(notStatedLevelId(work.levels, work.style)).toBe("unknown");
+    expect(notStatedLevelId(deduction.levels, deduction.style)).toBe("none");
+    expect(notStatedLevelId(hands.levels, hands.style)).toBe("none");
+    expect(factorJudgmentPrompt(availability, subject)).toMatch(/If this factor is not addressed, use level id not_stated/);
+    expect(factorJudgmentPrompt(work, subject)).toMatch(/If this factor is not addressed, use level id unknown/);
+    expect(factorJudgmentPrompt(deduction, subject)).toMatch(/If this factor is not addressed, use level id none/);
+    expect(factorJudgmentPrompt(deduction, subject)).toMatch(/Never apply a negative level unless you quote a line/);
+    expect(factorJudgmentPrompt(deduction, subject)).not.toMatch(/use the lowest level/);
+    expect(factorJudgmentPrompt(availability, subject)).not.toMatch(/not addressed, use level id summer_2027/);
+  });
+
   it("asks for one factor from the uploaded documents", () => {
     const prompt = factorJudgmentPrompt(rubric.factors[0], subject);
     expect(prompt).toMatch(/this one factor/);

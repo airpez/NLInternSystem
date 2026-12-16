@@ -1,4 +1,4 @@
-import type { FactorDef, RubricDraft } from "@/lib/rubric";
+import type { FactorDef, FactorStyle, LevelDef, RubricDraft } from "@/lib/rubric";
 import { documentContext, type AiFactorSuggestion, type AiScoreSuggestion, type ScoreSubject } from "@/lib/rubric-score";
 
 const DOCUMENT_CHARS = 4_000;
@@ -52,25 +52,59 @@ export function parseFactorSuggestion(text: string, factor: FactorDef): AiFactor
   return normalizeFactor({ ...record, key: factor.key }, [factor]);
 }
 
+/** Level to use when the documents do not address the factor. */
+export function notStatedLevelId(levels: LevelDef[] | undefined, style?: FactorStyle): string | null {
+  const list = levels ?? [];
+  if (!list.length) return null;
+  const stated = list.find((level) => /not stated|\bunknown\b/i.test(`${level.label} ${level.earns}`));
+  if (stated) return stated.id;
+  if (style === "deduction" || style === "bonus") {
+    return list.find((level) => level.points === 0)?.id ?? null;
+  }
+  const nonNegative = list.filter((level) => level.points >= 0);
+  if (!nonNegative.length) return null;
+  return nonNegative.reduce((best, level) => (level.points < best.points ? level : best)).id;
+}
+
 function styleInstructions(factor: FactorDef): string[] {
   if (factor.style === "count") {
     const counts = (factor.countPoints ?? []).map((row) => row.count);
-    return [
+    const lines = [
       "This factor is a count of areas, not a level.",
       `Return how many of the listed areas the documents show. count must be one of ${counts.join(", ")}.`,
       "count is the number of areas. Do not return a level id, and do not return the point value.",
+      "Do not round up.",
     ];
+    if (counts.includes(0)) lines.push("If none of the areas are addressed, count is 0.");
+    return lines;
   }
   if (factor.style === "sum_parts") {
-    const parts = (factor.parts ?? []).map((part) => part.id).join(", ");
-    return [
-      "This factor has parts. Pick one level id for every part.",
-      `The parts are ${parts}.`,
-      "Use the lowest level the evidence supports for each part.",
-      "If a part is not stated, use that part's lowest level.",
+    const lines = [
+      "This factor has parts. For each part, pick the level whose description best matches the evidence.",
+      "Do not round up.",
+      "Never apply a negative level unless you quote a line that supports it.",
     ];
+    for (const part of factor.parts ?? []) {
+      const id = notStatedLevelId(part.levels);
+      const level = part.levels.find((item) => item.id === id);
+      lines.push(
+        id
+          ? `If ${part.name} (${part.id}) is not addressed, use level id ${id}${level ? ` (${level.label})` : ""}.`
+          : `If ${part.name} (${part.id}) is not addressed, use its lowest non-negative level.`,
+      );
+    }
+    return lines;
   }
-  return ["Use the lowest level the evidence supports.", "If it is not stated, use the lowest level.", "Return that level's id."];
+  const id = notStatedLevelId(factor.levels, factor.style);
+  const level = (factor.levels ?? []).find((item) => item.id === id);
+  return [
+    "Pick the level whose description best matches the evidence. Do not round up.",
+    "Never apply a negative level unless you quote a line that supports it.",
+    id
+      ? `If this factor is not addressed, use level id ${id}${level ? ` (${level.label})` : ""}.`
+      : "If this factor is not addressed, use the lowest non-negative level.",
+    "Return that level's id.",
+  ];
 }
 
 function jsonShape(factor: FactorDef): string {
