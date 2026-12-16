@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Badge } from "@/components/ui/badge";
 import { mapCsvRows, suggestField } from "@/lib/csv";
 import { resolveStoredUsBased } from "@/lib/map-answers";
-import { locationLabel, usBasedPresentation } from "@/lib/utils";
+import { locationFlag, locationLabel, usBasedPresentation } from "@/lib/utils";
 
 const headers = [
   "score",
@@ -77,5 +77,11 @@ describe("location and US-based import", () => {
     expect(usBasedPresentation(true).variant).toBe("accent");
     expect(usBasedPresentation(false).variant).toBe("warning");
     expect(usBasedPresentation(null).variant).toBe("neutral");
+  });
+
+  it("flags non-US and unknown in the location cell and leaves US-based unmarked", () => {
+    expect(locationFlag(true)).toBeNull();
+    expect(locationFlag(false)).toEqual({ label: "Non-US", variant: "warning" });
+    expect(locationFlag(null)).toEqual({ label: "Unknown", variant: "neutral" });
   });
 });

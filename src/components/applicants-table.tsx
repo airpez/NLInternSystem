@@ -22,7 +22,7 @@ import { compareScoreOrder } from "@/lib/rubric-score";
 import { ScoreCell } from "@/components/score-ai-button";
 import type { ApplicantTableRow } from "@/server/queries";
 import { assignOwnersAction } from "@/server/actions";
-import { formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
+import { formatWhen, locationFlag, locationLabel, requirementText, requirementVariant, usBasedPresentation } from "@/lib/utils";
 
 type TableRow = ApplicantTableRow & {
   location: string;
@@ -110,47 +110,52 @@ export function ApplicantsTable({
         { accessorKey: "appliedDate", header: "Applied", cell: ({ getValue }) => formatWhen(getValue<string | null>()) },
       ];
     }
+    const locationColumn: LegacyColumnDef<TableRow> = {
+      accessorKey: "location",
+      header: "Location",
+      cell: ({ row }) => {
+        const flag = locationFlag(row.original.usBased);
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            <span>{row.original.location || "—"}</span>
+            {flag ? (
+              <Badge variant={flag.variant} aria-label={flag.label}>
+                {flag.label}
+              </Badge>
+            ) : null}
+          </div>
+        );
+      },
+    };
     const base: LegacyColumnDef<TableRow>[] = [
       nameColumn,
-      { accessorKey: "school", header: "School", cell: ({ getValue }) => getValue<string | null>() || "—" },
-      { accessorKey: "location", header: "Location" },
-      {
-        accessorKey: "usLabel",
-        header: "US-based",
-        filterFn: exactFilter,
-        cell: ({ row }) => {
-          const badge = usBasedPresentation(row.original.usBased);
-          return (
-            <Badge variant={badge.variant} aria-label={`US-based: ${badge.label}`}>
-              {badge.label}
-            </Badge>
-          );
-        },
-      },
-      { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
-      { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },
-      { accessorKey: "autoScore", header: "Auto score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
-      { accessorKey: "reviewerScore", header: "Reviewer score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
+      ...(showPosition
+        ? [
+            {
+              accessorKey: "positionTitle",
+              header: "Position",
+              cell: ({ row }) => (
+                <Link className="hover:underline" href={`/positions/${row.original.positionSlug}`}>
+                  {row.original.positionTitle}
+                </Link>
+              ),
+            } satisfies LegacyColumnDef<TableRow>,
+          ]
+        : []),
       scoreColumn,
+      { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
       {
         accessorKey: "lastActivityAt",
         header: "Last activity",
         cell: ({ getValue }) => formatWhen(getValue<string>()),
       },
+      { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },
+      locationColumn,
+      { accessorKey: "school", header: "School", cell: ({ getValue }) => getValue<string | null>() || "—" },
       { accessorKey: "daysInStage", header: "Days in stage" },
+      { accessorKey: "usLabel", header: "US-based", filterFn: exactFilter },
       { accessorKey: "meetsLabel", header: "Requirements", filterFn: exactFilter },
     ];
-    if (showPosition) {
-      base.splice(1, 0, {
-        accessorKey: "positionTitle",
-        header: "Position",
-        cell: ({ row }) => (
-          <Link className="hover:underline" href={`/positions/${row.original.positionSlug}`}>
-            {row.original.positionTitle}
-          </Link>
-        ),
-      });
-    }
     return base;
   }, [aiConfigured, aiReason, showPosition, variant]);
 
@@ -262,7 +267,7 @@ export function ApplicantsTable({
               <tr key={group.id}>
                 <th className="px-3 py-2" />
                 {group.headers
-                  .filter((header) => header.column.id !== "meetsLabel")
+                  .filter((header) => !HIDDEN_COLUMNS.has(header.column.id))
                   .map((header) => {
                     const sorted = sorting.find((item) => item.id === header.column.id);
                     return (
@@ -313,7 +318,7 @@ export function ApplicantsTable({
                   </td>
                   {row
                     .getVisibleCells()
-                    .filter((cell) => cell.column.id !== "meetsLabel")
+                    .filter((cell) => !HIDDEN_COLUMNS.has(cell.column.id))
                     .map((cell) => (
                       <td key={cell.id} className="px-3 py-3 align-top">
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -328,6 +333,8 @@ export function ApplicantsTable({
     </div>
   );
 }
+
+const HIDDEN_COLUMNS = new Set(["meetsLabel", "usLabel"]);
 
 function exactFilter(row: LegacyRow<TableRow>, columnId: string, value: unknown) {
   return String(row.getValue(columnId) ?? "") === String(value ?? "");

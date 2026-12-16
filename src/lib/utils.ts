@@ -37,6 +37,13 @@ export function usBasedPresentation(value: boolean | null): {
   return { label: "Unknown", variant: "neutral" };
 }
 
+/** List flag. US-based applicants get no badge. Non-US and Unknown keep the old badge colors. */
+export function locationFlag(value: boolean | null): { label: "Non-US" | "Unknown"; variant: "warning" | "neutral" } | null {
+  if (value === true) return null;
+  if (value === false) return { label: "Non-US", variant: "warning" };
+  return { label: "Unknown", variant: "neutral" };
+}
+
 export function requirementText(reasons: string[]) {
   if (reasons.length === 1) return reasons[0];
   if (reasons.length > 1) return reasons.join("; ");
