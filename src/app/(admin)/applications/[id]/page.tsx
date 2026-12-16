@@ -75,6 +75,31 @@ async function ApplicationContent({
         </div>
       </header>
 
+      <Card className="p-4">
+        <div className="overflow-x-auto">
+          <h2 className="sr-only">Stage</h2>
+          <StageTimeline stageKey={stage.key} history={timeline} />
+        </div>
+        <form action={changeStageAction.bind(null, application.id)} className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            <label className="sr-only" htmlFor="stage-select">
+              Stage
+            </label>
+            <select
+              id="stage-select"
+              className="h-9 rounded-md border border-border bg-white px-3 text-sm"
+              name="stageId"
+              defaultValue={application.stageId}
+            >
+              {stageList.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <Button type="submit">Update stage</Button>
+          </form>
+      </Card>
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <div className="space-y-4">
           <ScoreCard applicationId={application.id} rubric={rubric} snapshot={snapshot} />
@@ -196,19 +221,7 @@ async function ApplicationContent({
 
         <div className="space-y-4">
           <Card className="space-y-3 p-4">
-            <h2 className="font-semibold">Stage</h2>
-            <StageTimeline stageKey={stage.key} history={timeline} />
-            <form action={changeStageAction.bind(null, application.id)} className="space-y-2">
-              <select className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm" name="stageId" defaultValue={application.stageId}>
-                {stageList.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-              <Button type="submit">Update stage</Button>
-            </form>
-            <h2 className="pt-2 font-semibold">Next step</h2>
+            <h2 className="font-semibold">Next step</h2>
             <p className="text-sm text-muted">Showing: {displayNextStep(stage.key, applicant.nextStep)}</p>
             <form action={updateNextStepAction.bind(null, application.id)} className="space-y-2">
               <input

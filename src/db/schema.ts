@@ -61,6 +61,7 @@ export const positions = pgTable("positions", {
   startDate: date("start_date"),
   length: text("length"),
   status: text("status").notNull().default("draft"),
+  employmentType: text("employment_type").notNull().default("intern"),
   formbricksFormId: text("formbricks_form_id"),
   publicUrl: text("public_url"),
   fieldMap: jsonb("field_map").$type<Record<string, string>>().notNull().default({}),

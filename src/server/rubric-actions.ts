@@ -16,11 +16,11 @@ export async function saveRubricAction(formData: FormData) {
   const rubricId = String(formData.get("rubricId") ?? "");
   const slug = String(formData.get("slug") ?? "");
   const parsed = parseRubricDraft(safeJson(formData.get("payload")));
-  if (!parsed || !rubricId) redirect(`/positions/${slug}?error=rubric`);
+  if (!parsed || !rubricId) redirect(`/positions/${slug}?tab=scoring&error=rubric`);
   const saved = await replaceDraft(rubricId, parsed);
-  if (!saved) redirect(`/positions/${slug}?error=rubric-locked`);
+  if (!saved) redirect(`/positions/${slug}?tab=scoring&error=rubric-locked`);
   revalidatePath(`/positions/${slug}`);
-  redirect(`/positions/${slug}?saved=rubric`);
+  redirect(`/positions/${slug}?tab=scoring&saved=rubric`);
 }
 
 export async function approveRubricAction(formData: FormData) {
@@ -29,7 +29,7 @@ export async function approveRubricAction(formData: FormData) {
   const slug = String(formData.get("slug") ?? "");
   const parsed = parseRubricDraft(safeJson(formData.get("payload")));
   const rubric = await loadRubric(rubricId);
-  if (!rubric || rubric.status !== "draft" || !parsed) redirect(`/positions/${slug}?error=rubric`);
+  if (!rubric || rubric.status !== "draft" || !parsed) redirect(`/positions/${slug}?tab=scoring&error=rubric`);
   await replaceDraft(rubricId, parsed);
   const db = getDb();
   await db.transaction(async (tx) => {
@@ -40,7 +40,7 @@ export async function approveRubricAction(formData: FormData) {
     await tx.update(rubrics).set({ status: "approved", updatedAt: new Date() }).where(eq(rubrics.id, rubricId));
   });
   revalidatePath(`/positions/${slug}`);
-  redirect(`/positions/${slug}?saved=approved`);
+  redirect(`/positions/${slug}?tab=scoring&saved=approved`);
 }
 
 export async function createDraftRubricAction(formData: FormData) {
@@ -50,7 +50,7 @@ export async function createDraftRubricAction(formData: FormData) {
   if (!positionId) redirect("/positions");
   await insertRubric({ positionId, draft: blankRubric(), createdBy: admin.id });
   revalidatePath(`/positions/${slug}`);
-  redirect(`/positions/${slug}`);
+  redirect(`/positions/${slug}?tab=scoring`);
 }
 
 export async function copyRubricAction(formData: FormData) {
@@ -59,7 +59,7 @@ export async function copyRubricAction(formData: FormData) {
   const positionId = String(formData.get("positionId") ?? "");
   const slug = String(formData.get("slug") ?? "");
   const source = await loadRubric(sourceId);
-  if (!source || !positionId) redirect(`/positions/${slug}?error=rubric`);
+  if (!source || !positionId) redirect(`/positions/${slug}?tab=scoring&error=rubric`);
   await insertRubric({
     positionId,
     createdBy: admin.id,
@@ -71,7 +71,7 @@ export async function copyRubricAction(formData: FormData) {
     },
   });
   revalidatePath(`/positions/${slug}`);
-  redirect(`/positions/${slug}`);
+  redirect(`/positions/${slug}?tab=scoring`);
 }
 
 export async function rescorePositionAction(formData: FormData) {
@@ -79,7 +79,7 @@ export async function rescorePositionAction(formData: FormData) {
   const rubricId = String(formData.get("rubricId") ?? "");
   const slug = String(formData.get("slug") ?? "");
   const rubric = await loadRubric(rubricId);
-  if (!rubric) redirect(`/positions/${slug}?error=rubric`);
+  if (!rubric) redirect(`/positions/${slug}?tab=scoring&error=rubric`);
   const people = await subjectsForPosition(rubric.positionId);
   const db = getDb();
   for (const person of people) {
@@ -101,7 +101,7 @@ export async function rescorePositionAction(formData: FormData) {
   }
   revalidatePath("/applicants");
   revalidatePath(`/positions/${slug}`);
-  redirect(`/positions/${slug}?rescored=1`);
+  redirect(`/positions/${slug}?tab=scoring&rescored=1`);
 }
 
 export async function overrideFactorAction(formData: FormData) {

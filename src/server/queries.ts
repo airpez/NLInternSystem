@@ -57,6 +57,7 @@ export type ApplicantTableRow = {
   totalScore: string | null;
   scoreTier: string | null;
   tieBreak: (number | string | null)[];
+  appliedDate: string | null;
   lastActivityAt: string;
   daysInStage: number;
   meetsRequirements: boolean;
@@ -87,6 +88,7 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
       reviewerScore: applications.reviewerScore,
       totalScore: applications.totalScore,
       scoreTier: applications.scoreTier,
+      appliedDate: applicants.appliedDate,
       scoreBreakdown: applications.scoreBreakdown,
       lastActivityAt: applications.lastActivityAt,
       daysInStage: sql<number>`floor(extract(epoch from (now() - ${applications.stageEnteredAt})) / 86400)::int`,
@@ -197,6 +199,7 @@ export async function getPositionBySlug(slug: string) {
       startDate: positions.startDate,
       length: positions.length,
       status: positions.status,
+      employmentType: positions.employmentType,
       formbricksFormId: positions.formbricksFormId,
       publicUrl: positions.publicUrl,
       fieldMap: positions.fieldMap,

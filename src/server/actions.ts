@@ -8,6 +8,7 @@ import { getDb } from "@/db";
 import { activities, admins, applicants, applications, positions, stages, tracks } from "@/db/schema";
 import { isNextLayerEmail, normalizeEmail } from "@/lib/access";
 import { mapCsvRows, parseCsv } from "@/lib/csv";
+import { parseEmploymentType, positionTab } from "@/lib/employment-type";
 import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
 import { insertRubric, loadRubric } from "@/server/rubric-store";
 import { prepareTrack } from "@/lib/tracks";
@@ -351,7 +352,7 @@ export async function updatePositionFormAction(positionId: string, formData: For
       fieldMap[key] = value;
     }
   } catch {
-    redirect(`/positions/${slug}?error=field-map`);
+    redirect(`/positions/${slug}?tab=form&error=field-map`);
   }
   let scoringConfig: ScoringConfig = {};
   const scoringText = String(formData.get("scoringConfig") ?? "").trim();
@@ -361,7 +362,7 @@ export async function updatePositionFormAction(positionId: string, formData: For
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("object");
       scoringConfig = parsed as ScoringConfig;
     } catch {
-      redirect(`/positions/${slug}?error=scoring`);
+      redirect(`/positions/${slug}?tab=form&error=scoring`);
     }
   }
   await getDb()
@@ -378,7 +379,7 @@ export async function updatePositionFormAction(positionId: string, formData: For
   }
   revalidatePath(`/positions/${slug}`);
   revalidatePath("/applicants");
-  redirect(`/positions/${slug}`);
+  redirect(`/positions/${slug}?tab=form`);
 }
 
 async function recalculatePosition(positionId: string) {
@@ -453,6 +454,7 @@ export async function createPositionAction(formData: FormData) {
         .where(and(eq(tracks.slug, track), eq(tracks.active, true)))
         .limit(1)
     : [];
+  const employmentType = parseEmploymentType(String(formData.get("employmentType") ?? "")) ?? "intern";
   if (!title || !activeTrack || !slug) {
     redirect("/positions?error=invalid");
   }
@@ -463,6 +465,7 @@ export async function createPositionAction(formData: FormData) {
       slug,
       track,
       status: "draft",
+      employmentType,
       createdBy: admin.id,
       fieldMap: {},
       scoringConfig: {},
@@ -481,7 +484,19 @@ export async function createPositionAction(formData: FormData) {
     }
   }
   revalidatePath("/positions");
-  redirect(`/positions/${slug}`);
+  redirect(`/positions/${slug}?tab=form`);
+}
+
+export async function updateEmploymentTypeAction(positionId: string, formData: FormData) {
+  await requireAdmin();
+  const employmentType = parseEmploymentType(String(formData.get("employmentType") ?? ""));
+  const slug = String(formData.get("slug") ?? "");
+  const tab = positionTab(String(formData.get("tab") ?? ""));
+  if (!employmentType || !slug) redirect("/positions");
+  await getDb().update(positions).set({ employmentType, updatedAt: new Date() }).where(eq(positions.id, positionId));
+  revalidatePath("/positions");
+  revalidatePath(`/positions/${slug}`);
+  redirect(`/positions/${slug}?tab=${tab}`);
 }
 
 function textOrNull(value: FormDataEntryValue | null) {
