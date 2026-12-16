@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { trackLabel } from "@/lib/tracks";
 import { createPositionAction } from "@/server/actions";
 import { listActiveTracks, listPositions } from "@/server/queries";
+import { listRubricChoices } from "@/server/rubric-store";
 
 export default function PositionsPage({
   searchParams,
@@ -23,12 +24,12 @@ export default function PositionsPage({
 
 async function PositionsContent({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const params = await searchParams;
-  const [positions, activeTracks] = await Promise.all([listPositions(), listActiveTracks()]);
+  const [positions, activeTracks, rubricChoices] = await Promise.all([listPositions(), listActiveTracks(), listRubricChoices()]);
   return (
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">Positions</h1>
-        <p className="mt-1 text-sm text-muted">Each open role keeps its own Formbricks form and field map.</p>
+        <p className="mt-1 text-sm text-muted">Each role keeps its own application form and scoring rubric.</p>
       </header>
       {params.error ? <p className="text-sm text-warning">Enter a title, a slug, and a track.</p> : null}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -75,6 +76,19 @@ async function PositionsContent({ searchParams }: { searchParams: Promise<{ erro
               ))}
             </select>
           </label>
+          {rubricChoices.length ? (
+            <label className="block md:col-span-2">
+              <Label>Copy a rubric</Label>
+              <select className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm" name="copyRubricId">
+                <option value="">None</option>
+                {rubricChoices.map((choice) => (
+                  <option key={choice.id} value={choice.id}>
+                    {choice.positionTitle} · {choice.title} · v{choice.version} {choice.status}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <div className="md:col-span-4">
             <Button type="submit">Create draft</Button>
           </div>

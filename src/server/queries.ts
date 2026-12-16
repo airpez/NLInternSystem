@@ -15,6 +15,7 @@ import {
   tracks,
 } from "@/db/schema";
 import { normalizeEmail } from "@/lib/access";
+import { readSnapshot } from "@/lib/rubric-score";
 import { isInProcess, sortInProcess, TERMINAL_STAGE_KEYS } from "@/lib/in-process";
 
 export async function findAdminByEmail(email: string) {
@@ -54,6 +55,8 @@ export type ApplicantTableRow = {
   autoScore: string | null;
   reviewerScore: string | null;
   totalScore: string | null;
+  scoreTier: string | null;
+  tieBreak: (number | string | null)[];
   lastActivityAt: string;
   daysInStage: number;
   meetsRequirements: boolean;
@@ -83,6 +86,8 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
       autoScore: applications.autoScore,
       reviewerScore: applications.reviewerScore,
       totalScore: applications.totalScore,
+      scoreTier: applications.scoreTier,
+      scoreBreakdown: applications.scoreBreakdown,
       lastActivityAt: applications.lastActivityAt,
       daysInStage: sql<number>`floor(extract(epoch from (now() - ${applications.stageEnteredAt})) / 86400)::int`,
       meetsRequirements: applications.meetsRequirements,
@@ -99,12 +104,17 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
     .where(filters)
     .orderBy(desc(applications.meetsRequirements), desc(applications.lastActivityAt));
 
-  return rows.map((row) => ({
-    ...row,
-    lastActivityAt: row.lastActivityAt.toISOString(),
-    daysInStage: Math.max(0, Number(row.daysInStage) || 0),
-    reasons: row.reasons ?? [],
-  }));
+  return rows.map(({ scoreBreakdown, ...row }) => {
+    const snapshot = readSnapshot(scoreBreakdown);
+    return {
+      ...row,
+      scoreTier: row.scoreTier,
+      tieBreak: snapshot?.tieBreak ?? [],
+      lastActivityAt: row.lastActivityAt.toISOString(),
+      daysInStage: Math.max(0, Number(row.daysInStage) || 0),
+      reasons: row.reasons ?? [],
+    };
+  });
 }
 
 export async function listInProcess() {
