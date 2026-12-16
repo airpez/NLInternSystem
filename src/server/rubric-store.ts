@@ -23,6 +23,16 @@ export type StoredRubric = {
   factors: FactorDef[];
 };
 
+function factorDefinition(factor: FactorDef) {
+  return {
+    levels: factor.levels,
+    areas: factor.areas,
+    countPoints: factor.countPoints,
+    parts: factor.parts,
+    aiPrompt: factor.aiPrompt ?? "",
+  };
+}
+
 export function factorFromRow(row: {
   key: string;
   name: string;
@@ -44,6 +54,7 @@ export function factorFromRow(row: {
       areas: row.definition.areas,
       countPoints: row.definition.countPoints,
       parts: row.definition.parts,
+      aiPrompt: typeof row.definition.aiPrompt === "string" ? row.definition.aiPrompt : "",
     },
     row.sortOrder,
   );
@@ -115,12 +126,7 @@ export async function replaceDraft(rubricId: string, draft: RubricDraft) {
           maxPoints: factor.maxPoints,
           whyItMatters: factor.why,
           style: factor.style,
-          definition: {
-            levels: factor.levels,
-            areas: factor.areas,
-            countPoints: factor.countPoints,
-            parts: factor.parts,
-          },
+          definition: factorDefinition(factor),
         })),
       );
     }
@@ -166,12 +172,7 @@ export async function insertRubric(input: {
           maxPoints: factor.maxPoints,
           whyItMatters: factor.why,
           style: factor.style,
-          definition: {
-            levels: factor.levels,
-            areas: factor.areas,
-            countPoints: factor.countPoints,
-            parts: factor.parts,
-          },
+          definition: factorDefinition(factor),
         })),
       );
     }

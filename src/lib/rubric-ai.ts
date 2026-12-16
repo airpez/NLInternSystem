@@ -9,13 +9,20 @@ const ANSWER_CHARS = 2_000;
  * A bad level id is dropped. It never changes a stage.
  */
 
-export function factorJudgmentPrompt(factor: FactorDef, subject: ScoreSubject): string {
-  const lines = [
+export function defaultFactorInstruction(factor: FactorDef): string {
+  return [
     "Score this one factor from the uploaded documents.",
     "Form answers are extra context when they are present.",
     ...styleInstructions(factor),
     "Never guess.",
     "Quote one short line.",
+  ].join("\n");
+}
+
+export function factorJudgmentPrompt(factor: FactorDef, subject: ScoreSubject): string {
+  const instruction = factor.aiPrompt?.trim() || defaultFactorInstruction(factor);
+  const lines = [
+    instruction,
     "Return JSON only.",
     jsonShape(factor),
     factorBlock(factor),
