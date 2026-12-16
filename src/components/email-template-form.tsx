@@ -6,13 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { MERGE_FIELDS, SAMPLE_MERGE_VALUES, renderTemplate } from "@/lib/email";
+import { EMAIL_AUDIENCES, MERGE_FIELDS, SAMPLE_MERGE_VALUES, audienceLabel, renderTemplate } from "@/lib/email";
 import { saveTemplateAction } from "@/server/email-actions";
 
 export function EmailTemplateForm({
   template,
 }: {
-  template?: { id: string; key: string; subject: string; body: string };
+  template?: { id: string; key: string; subject: string; body: string; audience?: string };
 }) {
   const [subject, setSubject] = useState(template?.subject ?? "");
   const [body, setBody] = useState(template?.body ?? "");
@@ -22,6 +22,21 @@ export function EmailTemplateForm({
       <label className="block">
         <Label>Key</Label>
         <Input name="key" defaultValue={template?.key ?? ""} placeholder="application_received" required />
+      </label>
+      <label className="block">
+        <Label>Sends to</Label>
+        <select
+          name="audience"
+          aria-label="Sends to"
+          defaultValue={template?.audience === "internal" ? "internal" : "applicant"}
+          className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
+        >
+          {EMAIL_AUDIENCES.map((audience) => (
+            <option key={audience} value={audience}>
+              {audienceLabel(audience)}
+            </option>
+          ))}
+        </select>
       </label>
       <label className="block">
         <Label>Subject</Label>

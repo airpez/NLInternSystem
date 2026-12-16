@@ -7,6 +7,7 @@ import { EmailTemplateForm } from "@/components/email-template-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { audienceLabel } from "@/lib/email";
 import { toggleRuleAction, toggleTemplateAction } from "@/server/email-actions";
 import { listEmailSettings, listStages, listTracks } from "@/server/queries";
 
@@ -72,7 +73,10 @@ async function EmailsContent({
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="font-medium">{templateTitle(template.key)}</p>
-                <Badge variant={template.active ? "accent" : "neutral"}>{template.active ? "On" : "Off"}</Badge>
+                <span className="flex shrink-0 items-center gap-1">
+                  <Badge variant={template.audience === "internal" ? "muted" : "accentOutline"}>{audienceLabel(template.audience)}</Badge>
+                  <Badge variant={template.active ? "accent" : "neutral"}>{template.active ? "On" : "Off"}</Badge>
+                </span>
               </div>
               <p className="mt-2 line-clamp-2 text-sm text-muted">{template.subject}</p>
             </Link>

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 
 import { getDb } from "@/db";
 import { emailRules, emailTemplates } from "@/db/schema";
-import type { EmailEvent } from "@/lib/email";
+import { parseEmailAudience, type EmailEvent } from "@/lib/email";
 import { requireAdmin } from "@/server/auth";
 
 const EVENTS = new Set<EmailEvent>(["form_submitted", "stage_entered", "manual"]);
@@ -32,6 +32,7 @@ export async function saveTemplateAction(formData: FormData) {
   const key = String(formData.get("key") ?? "").trim().toLowerCase();
   const subject = String(formData.get("subject") ?? "").trim();
   const body = String(formData.get("body") ?? "").replace(/\r\n/g, "\n");
+  const audience = parseEmailAudience(String(formData.get("audience") ?? ""));
   if (!/^[a-z0-9_]+$/.test(key) || !subject || !body.trim()) {
     redirect("/settings/emails?error=invalid");
   }
@@ -39,11 +40,11 @@ export async function saveTemplateAction(formData: FormData) {
   if (id) {
     const [other] = await db.select({ id: emailTemplates.id }).from(emailTemplates).where(eq(emailTemplates.key, key)).limit(1);
     if (other && other.id !== id) redirect("/settings/emails?error=exists");
-    await db.update(emailTemplates).set({ key, subject, body }).where(eq(emailTemplates.id, id));
+    await db.update(emailTemplates).set({ key, subject, body, audience }).where(eq(emailTemplates.id, id));
   } else {
     const [other] = await db.select({ id: emailTemplates.id }).from(emailTemplates).where(eq(emailTemplates.key, key)).limit(1);
     if (other) redirect("/settings/emails?error=exists");
-    await db.insert(emailTemplates).values({ key, subject, body, active: false });
+    await db.insert(emailTemplates).values({ key, subject, body, audience, active: false });
   }
   refresh();
   redirect("/settings/emails");
