@@ -13,8 +13,7 @@ export function factorJudgmentPrompt(factor: FactorDef, subject: ScoreSubject): 
   const lines = [
     "Score this one factor from the uploaded documents.",
     "Form answers are extra context when they are present.",
-    "Use the lowest level the evidence supports.",
-    "If it is not stated, use the lowest level.",
+    ...styleInstructions(factor),
     "Never guess.",
     "Quote one short line.",
     "Return JSON only.",
@@ -26,6 +25,18 @@ export function factorJudgmentPrompt(factor: FactorDef, subject: ScoreSubject): 
     JSON.stringify(subject.answers ?? {}).slice(0, ANSWER_CHARS),
   ];
   return lines.join("\n");
+}
+
+export function unusableFactorMessage(factor: FactorDef, reply?: string): string {
+  const counts = (factor.countPoints ?? []).map((row) => row.count);
+  const base =
+    factor.style === "count"
+      ? `Needs a count of areas (${counts.join(", ")}), not a level id and not the point value.`
+      : factor.style === "sum_parts"
+        ? "Needs one level id for each part."
+        : "The model did not return a usable level.";
+  const snippet = reply?.trim().slice(0, 180);
+  return snippet ? `${base} Reply: ${snippet}` : base;
 }
 
 export function parseFactorSuggestion(text: string, factor: FactorDef): AiFactorSuggestion | null {
@@ -41,10 +52,34 @@ export function parseFactorSuggestion(text: string, factor: FactorDef): AiFactor
   return normalizeFactor({ ...record, key: factor.key }, [factor]);
 }
 
-function jsonShape(factor: FactorDef): string {
-  if (factor.style === "count") return '{"count":0,"reason":"short","evidence":"quoted line"}';
+function styleInstructions(factor: FactorDef): string[] {
+  if (factor.style === "count") {
+    const counts = (factor.countPoints ?? []).map((row) => row.count);
+    return [
+      "This factor is a count of areas, not a level.",
+      `Return how many of the listed areas the documents show. count must be one of ${counts.join(", ")}.`,
+      "count is the number of areas. Do not return a level id, and do not return the point value.",
+    ];
+  }
   if (factor.style === "sum_parts") {
-    const parts = (factor.parts ?? []).map((part) => `"${part.id}":"level_id"`).join(",");
+    const parts = (factor.parts ?? []).map((part) => part.id).join(", ");
+    return [
+      "This factor has parts. Pick one level id for every part.",
+      `The parts are ${parts}.`,
+      "Use the lowest level the evidence supports for each part.",
+      "If a part is not stated, use that part's lowest level.",
+    ];
+  }
+  return ["Use the lowest level the evidence supports.", "If it is not stated, use the lowest level.", "Return that level's id."];
+}
+
+function jsonShape(factor: FactorDef): string {
+  if (factor.style === "count") {
+    const example = (factor.countPoints ?? []).find((row) => row.count > 0)?.count ?? 0;
+    return `{"count":${example},"reason":"short","evidence":"quoted line"}`;
+  }
+  if (factor.style === "sum_parts") {
+    const parts = (factor.parts ?? []).map((part) => `"${part.id}":"${part.levels[0]?.id ?? "level_id"}"`).join(",");
     return `{"parts":{${parts}},"reason":"short","evidence":"quoted line"}`;
   }
   return '{"levelId":"level_id","reason":"short","evidence":"quoted line"}';
@@ -98,7 +133,9 @@ function factorBlock(factor: FactorDef): string {
   for (const level of factor.levels ?? []) lines.push(`- ${level.id}: ${level.points}. ${level.label}. ${level.earns}`);
   for (const area of factor.areas ?? []) lines.push(`- area ${area.id}: ${area.label}. ${area.detail}`);
   if (factor.countPoints?.length) {
-    lines.push(`counts: ${factor.countPoints.map((row) => `${row.count}=${row.points}`).join(", ")}`);
+    lines.push(
+      `Points for a count of areas: ${factor.countPoints.map((row) => `${row.count} areas = ${row.points} points`).join(", ")}.`,
+    );
   }
   for (const part of factor.parts ?? []) {
     lines.push(`part ${part.id} ${part.name}:`);
@@ -116,8 +153,8 @@ function normalizeFactor(raw: unknown, factors: FactorDef[]): AiFactorSuggestion
   const reason = clip(record.reason);
   const evidence = clip(record.evidence);
   if (factor.style === "count") {
-    const count = typeof record.count === "number" ? record.count : Number(record.count);
-    if (!Number.isInteger(count) || !(factor.countPoints ?? []).some((row) => row.count === count)) return null;
+    const count = readCount(factor, record);
+    if (count == null) return null;
     return { key: factor.key, count, reason, evidence };
   }
   if (factor.style === "sum_parts") {
@@ -135,6 +172,35 @@ function normalizeFactor(raw: unknown, factors: FactorDef[]): AiFactorSuggestion
   if (typeof record.levelId !== "string") return null;
   if (!(factor.levels ?? []).some((level) => level.id === record.levelId)) return null;
   return { key: factor.key, levelId: record.levelId, reason, evidence };
+}
+
+function readCount(factor: FactorDef, record: Record<string, unknown>): number | null {
+  const rows = factor.countPoints ?? [];
+  const allowed = new Set(rows.map((row) => row.count));
+  const explicit = firstInteger(record.count);
+  if (explicit != null && allowed.has(explicit)) return explicit;
+  const asLevel = firstInteger(record.levelId);
+  if (asLevel != null && allowed.has(asLevel)) return asLevel;
+  const fromAreas = countFromAreaList(factor, record.areas ?? record.areaIds ?? record.matched);
+  if (fromAreas != null && allowed.has(fromAreas)) return fromAreas;
+  const numeric = explicit ?? asLevel;
+  const pointMatch = rows.filter((row) => row.points === numeric);
+  if (numeric != null && pointMatch.length === 1 && !allowed.has(numeric)) return pointMatch[0].count;
+  return null;
+}
+
+function countFromAreaList(factor: FactorDef, value: unknown): number | null {
+  if (!Array.isArray(value) || !value.length) return null;
+  const known = new Set((factor.areas ?? []).map((area) => area.id));
+  const ids = value.filter((item): item is string => typeof item === "string" && known.has(item));
+  if (ids.length) return ids.length;
+  return value.length;
+}
+
+function firstInteger(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value)) return value;
+  if (typeof value === "string" && /^-?\d+$/.test(value.trim())) return Number(value.trim());
+  return null;
 }
 
 function extractJson(text: string): unknown {

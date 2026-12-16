@@ -254,6 +254,23 @@ describe("position rubric", () => {
     expect(prompt).not.toMatch(/us_based/);
   });
 
+  it("keeps a failed factor's error and leaves the total blank until that factor is scored", () => {
+    const scored = scoreRubric({
+      rubric,
+      subject: subject(),
+      ai: {
+        factors: [],
+        flagIds: [],
+        errors: [{ key: "tech_stack", message: "Needs a count of areas (4, 3, 2, 1, 0). Reply: {\"levelId\":\"both\"}" }],
+      },
+      aiAvailable: true,
+    });
+    expect(scored.total).toBeNull();
+    expect(scored.tier).toBeNull();
+    expect(scored.aiInput?.errors?.find((item) => item.key === "tech_stack")?.message).toMatch(/count of areas/);
+    expect(scored.factors.find((factor) => factor.key === "tech_stack")?.ai).toBeNull();
+  });
+
   it("lets an AI suggestion set the total and lets a reviewer replace one factor", () => {
     const ai = {
       factors: [

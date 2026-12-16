@@ -110,7 +110,11 @@ function chatSampling(provider: AiProvider, options?: ChatPromptOptions) {
   }
   return {
     ...(options?.temperature == null ? {} : { temperature: options.temperature }),
-    ...(options?.maxTokens == null ? {} : { max_tokens: options.maxTokens }),
+    ...(options?.maxTokens == null
+      ? {}
+      : provider === "grok"
+        ? { max_completion_tokens: options.maxTokens }
+        : { max_tokens: options.maxTokens }),
     ...(options?.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
   };
 }
