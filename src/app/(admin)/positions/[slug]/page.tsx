@@ -3,16 +3,19 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ApplicantsTable } from "@/components/applicants-table";
+import { EmploymentTypeField } from "@/components/employment-type-field";
 import { FormBuilder } from "@/components/form-builder";
-import { ScoringEditor } from "@/components/scoring-editor";
 import { FormbricksHelp } from "@/components/formbricks-help";
+import { PositionTabs } from "@/components/position-tabs";
+import { ScoringEditor } from "@/components/scoring-editor";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
+import { parseEmploymentType, positionTab } from "@/lib/employment-type";
 import { trackLabel } from "@/lib/tracks";
-import { updatePositionFormAction } from "@/server/actions";
+import { updateEmploymentTypeAction, updatePositionFormAction } from "@/server/actions";
 import { getDb } from "@/db";
 import { formFields, forms } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
@@ -27,7 +30,7 @@ export default function PositionPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; rescored?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; rescored?: string; tab?: string }>;
 }) {
   return (
     <Suspense fallback={<p className="text-sm text-muted">Loading position…</p>}>
@@ -41,7 +44,7 @@ async function PositionContent({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string; saved?: string; rescored?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; rescored?: string; tab?: string }>;
 }) {
   const { slug } = await params;
   const query = await searchParams;
@@ -55,6 +58,8 @@ async function PositionContent({
     subjectsForPosition(position.id),
   ]);
   const rubric = await editableRubric(positionRubrics);
+  const tab = positionTab(query.tab);
+  const employmentType = parseEmploymentType(position.employmentType) ?? "intern";
   const db = getDb();
   const [form] = await db.select().from(forms).where(eq(forms.positionId, position.id)).limit(1);
   const fields = form
@@ -68,10 +73,18 @@ async function PositionContent({
           <Link href="/positions">Positions</Link>
         </p>
         <h1 className="text-2xl font-semibold tracking-tight">{position.title}</h1>
-        <p className="mt-1 text-sm text-muted">
-          {trackLabel(position.track, position.trackName)} · {position.status}
-          {position.locationNote ? ` · ${position.locationNote}` : ""}
-        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted">
+            {trackLabel(position.track, position.trackName)} · {position.status}
+            {position.locationNote ? ` · ${position.locationNote}` : ""}
+          </p>
+          <EmploymentTypeField
+            action={updateEmploymentTypeAction.bind(null, position.id)}
+            slug={position.slug}
+            tab={tab}
+            value={employmentType}
+          />
+        </div>
       </header>
       {query.error === "field-map" ? <p className="text-sm text-warning">Field map must be a JSON object of strings.</p> : null}
       {query.error === "scoring" ? <p className="text-sm text-warning">Scoring config must be a JSON object.</p> : null}
@@ -79,51 +92,54 @@ async function PositionContent({
       {query.error === "rubric-locked" ? <p className="text-sm text-warning">Only a draft rubric can be edited. Copy it to a new draft first.</p> : null}
       {query.saved === "rubric" ? <p className="text-sm text-muted">Draft saved. Scores were not changed.</p> : null}
       {query.saved === "approved" ? <p className="text-sm text-muted">Rubric approved. Re-score when you want new totals. Stages stay as they are.</p> : null}
-      <Card className="p-4">
-        <h2 className="font-semibold">Formbricks</h2>
-        <div className="mt-3">
-          <FormbricksHelp />
-        </div>
-        <p className="mt-3 text-sm text-muted">
-          Map each question id or question code to an applicant field. Leave scoring config empty to keep the default US-based flag.
-        </p>
-        <form action={save} className="mt-4 grid gap-3">
-          <input name="slug" type="hidden" value={position.slug} />
-          <label>
-            <Label>Form id</Label>
-            <Input name="formbricksFormId" defaultValue={position.formbricksFormId ?? ""} />
-          </label>
-          <label>
-            <Label>Public URL</Label>
-            <Input name="publicUrl" defaultValue={position.publicUrl ?? ""} />
-          </label>
-          <label>
-            <Label>Field map</Label>
-            <Textarea name="fieldMap" defaultValue={JSON.stringify(position.fieldMap ?? {}, null, 2)} />
-          </label>
-          <label>
-            <Label>Scoring config</Label>
-            <Textarea name="scoringConfig" defaultValue={JSON.stringify(position.scoringConfig ?? {}, null, 2)} />
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input name="recalculate" type="checkbox" value="true" />
-            Recalculate the US-based flag for this position
-          </label>
-          <Button type="submit">Save</Button>
-        </form>
-      </Card>
+      <PositionTabs
+        applicantCount={rows.length}
+        tab={tab}
+        form={
+          <div className="space-y-4">
+            <Card className="space-y-3 p-4">
+              <h2 className="font-semibold">Application form</h2>
+              <p className="text-sm text-muted">Publish a form for this position. The public /apply link is shown on the form.</p>
+              <FormBuilder positionId={position.id} positionSlug={position.slug} form={form ?? null} fields={fields} />
+            </Card>
+            <details className="rounded-xl border border-border bg-card p-4">
+              <summary className="cursor-pointer font-semibold">Advanced: Formbricks</summary>
+              <div className="mt-3">
+                <FormbricksHelp />
+              </div>
+              <p className="mt-3 text-sm text-muted">
+                Legacy. The scoring config JSON is superseded by the Scoring Rubric. It still only flags US-based status and does not reject anyone. Formbricks can still post to the intake webhook.
+              </p>
+              <form action={save} className="mt-4 grid gap-3">
+                <input name="slug" type="hidden" value={position.slug} />
+                <label>
+                  <Label>Form id</Label>
+                  <Input name="formbricksFormId" defaultValue={position.formbricksFormId ?? ""} />
+                </label>
+                <label>
+                  <Label>Public URL</Label>
+                  <Input name="publicUrl" defaultValue={position.publicUrl ?? ""} />
+                </label>
+                <label>
+                  <Label>Field map</Label>
+                  <Textarea name="fieldMap" defaultValue={JSON.stringify(position.fieldMap ?? {}, null, 2)} />
+                </label>
+                <label>
+                  <Label>Legacy scoring config</Label>
+                  <Textarea name="scoringConfig" defaultValue={JSON.stringify(position.scoringConfig ?? {}, null, 2)} />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input name="recalculate" type="checkbox" value="true" />
+                  Recalculate the US-based flag for this position
+                </label>
+                <Button type="submit">Save</Button>
+              </form>
+            </details>
+          </div>
+        }
+        scoring={
       <Card className="space-y-3 p-4">
-        <h2 className="font-semibold">Application form</h2>
-        <p className="text-sm text-muted">Publish a form for this position. Formbricks can still post to the intake webhook.</p>
-        <FormBuilder
-          positionId={position.id}
-          positionSlug={position.slug}
-          form={form ?? null}
-          fields={fields}
-        />
-      </Card>
-      <Card className="space-y-3 p-4">
-        <h2 className="font-semibold">Scoring</h2>
+        <h2 className="font-semibold">Scoring Rubric</h2>
         {rubric ? (
           <ScoringEditor
             aiReason={scoringAiStatus().reason}
@@ -178,7 +194,16 @@ async function PositionContent({
           </div>
         )}
       </Card>
-      <ApplicantsTable rows={rows} showPosition={false} admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))} />
+        }
+        applicants={
+          <ApplicantsTable
+            admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))}
+            rows={rows}
+            showPosition={false}
+            variant="position"
+          />
+        }
+      />
     </div>
   );
 }

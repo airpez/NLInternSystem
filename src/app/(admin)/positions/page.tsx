@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { EMPLOYMENT_LABELS, EMPLOYMENT_TYPES, employmentLabel } from "@/lib/employment-type";
 import { trackLabel } from "@/lib/tracks";
 import { createPositionAction } from "@/server/actions";
 import { listActiveTracks, listPositions } from "@/server/queries";
@@ -36,11 +38,14 @@ async function PositionsContent({ searchParams }: { searchParams: Promise<{ erro
         {positions.map((position) => (
           <Card key={position.id} className="p-4">
             <p className="text-xs tracking-wide text-muted uppercase">{trackLabel(position.track, position.trackName)}</p>
-            <h2 className="mt-1 text-lg font-semibold">
-              <Link className="hover:underline" href={`/positions/${position.slug}`}>
-                {position.title}
-              </Link>
-            </h2>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-semibold">
+                <Link className="hover:underline" href={`/positions/${position.slug}`}>
+                  {position.title}
+                </Link>
+              </h2>
+              <Badge>{employmentLabel(position.employmentType)}</Badge>
+            </div>
             <p className="mt-2 text-sm text-muted">
               {position.status} · {position.applicantCount} applications
             </p>
@@ -64,6 +69,16 @@ async function PositionsContent({ searchParams }: { searchParams: Promise<{ erro
           <label className="block">
             <Label>Slug</Label>
             <Input name="slug" placeholder="software-factory-intern" required />
+          </label>
+          <label className="block">
+            <Label>Employment type</Label>
+            <select className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm" name="employmentType" defaultValue="intern">
+              {EMPLOYMENT_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {EMPLOYMENT_LABELS[type]}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="block">
             <Label>Track</Label>

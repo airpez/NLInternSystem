@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { flexRender } from "@tanstack/react-table";
 import {
@@ -32,10 +33,16 @@ export function ApplicantsTable({
   rows,
   showPosition,
   admins,
+  variant = "full",
+  positions = [],
+  positionSlug = "",
 }: {
   rows: ApplicantTableRow[];
   showPosition: boolean;
   admins: { id: string; name: string }[];
+  variant?: "full" | "position";
+  positions?: { slug: string; title: string }[];
+  positionSlug?: string;
 }) {
   const data = useMemo<TableRow[]>(
     () =>
@@ -48,30 +55,42 @@ export function ApplicantsTable({
       })),
     [rows],
   );
+  const router = useRouter();
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [sorting, setSorting] = useState<SortingState>([{ id: "lastActivityAt", desc: true }]);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
 
   const columns = useMemo<LegacyColumnDef<TableRow>[]>(() => {
+    const nameColumn: LegacyColumnDef<TableRow> = {
+      accessorKey: "name",
+      header: "Name",
+      cell: ({ row }) => (
+        <div>
+          <Link className="font-medium underline-offset-2 hover:underline" href={`/applications/${row.original.applicationId}`}>
+            {row.original.name}
+          </Link>
+          <p className="text-xs text-muted">{row.original.email ?? "No email"}</p>
+          {row.original.meetsRequirements ? null : (
+            <Badge className="mt-1" title={row.original.reasons.join("; ")} variant={requirementVariant(row.original.reasons)}>
+              {requirementText(row.original.reasons)}
+            </Badge>
+          )}
+        </div>
+      ),
+    };
+    if (variant === "position") {
+      return [
+        nameColumn,
+        { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
+        { accessorKey: "ownerFilter", header: "Owner", filterFn: exactFilter },
+        { accessorKey: "totalScore", header: "Total", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
+        { accessorKey: "scoreTier", header: "Tier", cell: ({ getValue }) => getValue<string | null>() || "—" },
+        { accessorKey: "appliedDate", header: "Applied", cell: ({ getValue }) => formatWhen(getValue<string | null>()) },
+      ];
+    }
     const base: LegacyColumnDef<TableRow>[] = [
-      {
-        accessorKey: "name",
-        header: "Name",
-        cell: ({ row }) => (
-          <div>
-            <Link className="font-medium underline-offset-2 hover:underline" href={`/applications/${row.original.applicationId}`}>
-              {row.original.name}
-            </Link>
-            <p className="text-xs text-muted">{row.original.email ?? "No email"}</p>
-            {row.original.meetsRequirements ? null : (
-              <Badge className="mt-1" title={row.original.reasons.join("; ")} variant={requirementVariant(row.original.reasons)}>
-                {requirementText(row.original.reasons)}
-              </Badge>
-            )}
-          </div>
-        ),
-      },
+      nameColumn,
       { accessorKey: "school", header: "School", cell: ({ getValue }) => getValue<string | null>() || "—" },
       { accessorKey: "location", header: "Location" },
       {
@@ -113,7 +132,7 @@ export function ApplicantsTable({
       });
     }
     return base;
-  }, [showPosition]);
+  }, [showPosition, variant]);
 
   const table = useLegacyTable({
     data,
@@ -135,6 +154,10 @@ export function ApplicantsTable({
   });
 
   const visibleRows = sortWithRequirementsLast(table.getFilteredRowModel().rows, sorting);
+  const visibleIds = new Set(visibleRows.map((row) => row.original.applicationId));
+  const selectedIds = Object.entries(selected)
+    .filter(([id, on]) => on && visibleIds.has(id))
+    .map(([id]) => id);
   const stages = unique(data.map((row) => row.stage));
   const owners = ownerFilterOptions(admins.map((admin) => admin.name));
 
@@ -153,29 +176,49 @@ export function ApplicantsTable({
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 md:grid-cols-5">
+      <div className={`grid gap-2 ${variant === "position" ? "md:grid-cols-3" : "md:grid-cols-3 xl:grid-cols-6"}`}>
         <Input
           aria-label="Search applicants"
           placeholder="Search name, email, or school"
           value={globalFilter}
           onChange={(event) => setGlobalFilter(event.target.value)}
         />
+        {variant === "position" ? null : (
+          <select
+            aria-label="Position"
+            className="h-9 rounded-md border border-border bg-white px-3 text-sm"
+            value={positionSlug}
+            onChange={(event) => {
+              const slug = event.target.value;
+              router.push(slug ? `/applicants?position=${encodeURIComponent(slug)}` : "/applicants");
+            }}
+          >
+            <option value="">All positions</option>
+            {positions.map((position) => (
+              <option key={position.slug} value={position.slug}>
+                {position.title}
+              </option>
+            ))}
+          </select>
+        )}
         <Select label="Stage" value={filterValue("stage")} onChange={(value) => setFilter("stage", value)} options={stages} />
         <Select label="Owner" value={filterValue("ownerFilter")} onChange={(value) => setFilter("ownerFilter", value)} options={owners} />
-        <Select label="US-based" value={filterValue("usLabel")} onChange={(value) => setFilter("usLabel", value)} options={["Yes", "No", "Unknown"]} />
-        <Select
-          label="Requirements"
-          value={filterValue("meetsLabel")}
-          onChange={(value) => setFilter("meetsLabel", value)}
-          options={["Meets requirements", "Doesn't meet requirements"]}
-        />
+        {variant === "position" ? null : (
+          <Select label="US-based" value={filterValue("usLabel")} onChange={(value) => setFilter("usLabel", value)} options={["Yes", "No", "Unknown"]} />
+        )}
+        {variant === "position" ? null : (
+          <Select
+            label="Requirements"
+            value={filterValue("meetsLabel")}
+            onChange={(value) => setFilter("meetsLabel", value)}
+            options={["Meets requirements", "Doesn't meet requirements"]}
+          />
+        )}
       </div>
       <form action={assignOwnersAction} className="flex flex-wrap items-center gap-2">
-        {Object.entries(selected)
-          .filter(([, on]) => on)
-          .map(([id]) => (
-            <input key={id} type="hidden" name="applicationId" value={id} />
-          ))}
+        {selectedIds.map((id) => (
+          <input key={id} type="hidden" name="applicationId" value={id} />
+        ))}
         <select name="ownerId" aria-label="Bulk owner" className="h-9 rounded-md border border-border bg-white px-3 text-sm">
           <option value="">Choose an owner</option>
           {admins.map((admin) => (
@@ -187,13 +230,13 @@ export function ApplicantsTable({
         <Button type="submit" variant="outline">
           Assign owner to selected
         </Button>
-        <p className="text-sm text-muted">{Object.values(selected).filter(Boolean).length} selected</p>
+        <p className="text-sm text-muted">{selectedIds.length} selected</p>
       </form>
       <p className="text-sm text-muted">
         {visibleRows.length} shown. Applicants who don&apos;t meet requirements stay at the bottom and are never hidden.
       </p>
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
+        <table className={`w-full border-collapse text-left text-sm ${variant === "position" ? "min-w-[760px]" : "min-w-[1100px]"}`}>
           <thead className="bg-[#f7f3ea] text-xs tracking-wide text-muted uppercase">
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
