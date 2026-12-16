@@ -66,8 +66,11 @@ export function ruleMatches(rule: EmailRuleMatch, context: EmailMatchContext) {
   return true;
 }
 
-export function emailDeliveryPlan(provider: string | undefined): {
-  status: "skipped_no_provider" | "failed";
+export function emailDeliveryPlan(
+  provider: string | undefined,
+  env: { resendKey?: string | null; from?: string | null } = {},
+): {
+  status: "skipped_no_provider" | "failed" | "ready";
   error: string;
 } {
   if (!provider) {
@@ -75,6 +78,15 @@ export function emailDeliveryPlan(provider: string | undefined): {
       status: "skipped_no_provider",
       error: "Email sending is off until EMAIL_PROVIDER is configured.",
     };
+  }
+  if (provider === "resend") {
+    if (!env.resendKey?.trim() || !env.from?.trim()) {
+      return {
+        status: "skipped_no_provider",
+        error: "Email sending is off until EMAIL_PROVIDER, RESEND_API_KEY, and EMAIL_FROM are configured.",
+      };
+    }
+    return { status: "ready", error: "" };
   }
   return {
     status: "failed",

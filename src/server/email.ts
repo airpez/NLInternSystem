@@ -20,6 +20,7 @@ import {
   ruleMatches,
   type EmailEvent,
 } from "@/lib/email";
+import { scrubSecret } from "@/lib/ai-settings";
 import { trackLabel } from "@/lib/tracks";
 
 export async function sendEmail(input: {
@@ -30,21 +31,63 @@ export async function sendEmail(input: {
   applicationId?: string | null;
   adminId?: string | null;
 }) {
-  const plan = emailDeliveryPlan(process.env.EMAIL_PROVIDER);
-  const [log] = await getDb()
-    .insert(emailLogs)
-    .values({
-      applicationId: input.applicationId ?? null,
-      adminId: input.adminId ?? null,
-      templateKey: input.templateKey,
-      toAddress: input.to,
-      status: plan.status,
-      error: plan.error,
-      sentAt: null,
-    })
-    .returning({ id: emailLogs.id, status: emailLogs.status });
-
-  return { status: plan.status as "skipped_no_provider" | "failed" | "sent", logId: log.id, error: plan.error };
+  const apiKey = process.env.RESEND_API_KEY ?? "";
+  const from = process.env.EMAIL_FROM ?? "";
+  const plan = emailDeliveryPlan(process.env.EMAIL_PROVIDER, { resendKey: apiKey, from });
+  if (plan.status !== "ready") {
+    const [log] = await getDb()
+      .insert(emailLogs)
+      .values({
+        applicationId: input.applicationId ?? null,
+        adminId: input.adminId ?? null,
+        templateKey: input.templateKey,
+        toAddress: input.to,
+        status: plan.status,
+        error: plan.error,
+        sentAt: null,
+      })
+      .returning({ id: emailLogs.id, status: emailLogs.status });
+    return { status: plan.status, logId: log.id, error: plan.error };
+  }
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ from, to: input.to, subject: input.subject, text: input.body }),
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      throw new Error(scrubSecret(`HTTP ${response.status}. ${raw}`, [apiKey]));
+    }
+    const [log] = await getDb()
+      .insert(emailLogs)
+      .values({
+        applicationId: input.applicationId ?? null,
+        adminId: input.adminId ?? null,
+        templateKey: input.templateKey,
+        toAddress: input.to,
+        status: "sent",
+        error: null,
+        sentAt: new Date(),
+      })
+      .returning({ id: emailLogs.id });
+    return { status: "sent" as const, logId: log.id, error: "" };
+  } catch (error) {
+    const message = scrubSecret(error instanceof Error ? error.message : "The email could not be sent.", [apiKey]);
+    const [log] = await getDb()
+      .insert(emailLogs)
+      .values({
+        applicationId: input.applicationId ?? null,
+        adminId: input.adminId ?? null,
+        templateKey: input.templateKey,
+        toAddress: input.to,
+        status: "failed",
+        error: message,
+        sentAt: null,
+      })
+      .returning({ id: emailLogs.id });
+    return { status: "failed" as const, logId: log.id, error: message };
+  }
 }
 
 export async function fireEmailEvent(

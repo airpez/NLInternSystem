@@ -90,7 +90,9 @@ describe("requirements flag", () => {
 describe("email adapter", () => {
   it("stays off until a provider is configured", () => {
     expect(emailDeliveryPlan(undefined).status).toBe("skipped_no_provider");
-    expect(emailDeliveryPlan("resend").status).toBe("failed");
+    expect(emailDeliveryPlan("resend").status).toBe("skipped_no_provider");
+    expect(emailDeliveryPlan("resend", { resendKey: "secret", from: "alerts@example.com" }).status).toBe("ready");
+    expect(emailDeliveryPlan("postmark").status).toBe("failed");
   });
 
   it("fills applicant_name and position_title and leaves unknown tokens in place", () => {
