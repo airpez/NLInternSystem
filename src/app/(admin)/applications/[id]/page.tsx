@@ -18,6 +18,7 @@ import { admins, emailTemplates } from "@/db/schema";
 import { firstNameFrom, renderTemplate } from "@/lib/email";
 import { emailCopyText, gmailComposeLink } from "@/lib/gmail-compose";
 import { displayNextStep } from "@/lib/in-process";
+import { OwnerSelect } from "@/components/owner-select";
 import { readSnapshot } from "@/lib/rubric-score";
 import { INVITATION_BODY, INVITATION_SUBJECT } from "@/lib/stage-next";
 import { DECLINE_BODY, DECLINE_SUBJECT, whatToDo } from "@/lib/what-to-do";
@@ -37,7 +38,7 @@ export default function ApplicationPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ documentError?: string }>;
+  searchParams: Promise<{ documentError?: string; saved?: string }>;
 }) {
   return (
     <Suspense fallback={<p className="text-sm text-muted">Loading applicant…</p>}>
@@ -51,7 +52,7 @@ async function ApplicationContent({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ documentError?: string }>;
+  searchParams: Promise<{ documentError?: string; saved?: string }>;
 }) {
   const { id } = await params;
   const query = await searchParams;
@@ -219,42 +220,59 @@ async function ApplicationContent({
         </div>
 
         <div className="space-y-4">
-          <Card className="space-y-3 p-4">
-            <h2 className="font-semibold">Next step</h2>
-            <p className="text-sm text-muted">Showing: {displayNextStep(stage.key, applicant.nextStep)}</p>
-            <form action={updateNextStepAction.bind(null, application.id)} className="space-y-2">
-              <input
-                name="nextStep"
-                aria-label="Next step override"
-                placeholder="Leave blank to use the stage default"
-                defaultValue={applicant.nextStep ?? ""}
-                className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
-              />
-              <input
-                name="nextStepDue"
-                aria-label="Next step due date"
-                type="date"
-                defaultValue={applicant.nextStepDue ?? ""}
-                className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
-              />
-              <Button className="h-9 rounded-[4px]" type="submit" variant="outline">
-                Save next step
-              </Button>
-            </form>
-            <h2 className="pt-2 font-semibold">Owner</h2>
-            <form action={assignOwnerAction.bind(null, application.id)} className="space-y-2">
-              <select className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm" name="ownerId" defaultValue={application.ownerAdminId ?? ""}>
-                <option value="">Unassigned</option>
-                {adminList.map((admin) => (
-                  <option key={admin.id} value={admin.id}>
-                    {admin.name}
-                  </option>
-                ))}
-              </select>
-              <Button className="h-9 rounded-[4px]" type="submit" variant="outline">
-                Assign owner
-              </Button>
-            </form>
+          <Card className="space-y-4 p-4">
+            <div>
+              <h2 className="font-semibold">Next step</h2>
+              <p className="mt-1 text-sm">{displayNextStep(stage.key)}</p>
+            </div>
+            {applicant.nextStep?.trim() || applicant.nextStepDue ? (
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs tracking-wide text-muted uppercase">Reminder</p>
+                  <p className="text-sm">{applicant.nextStep?.trim() || "Reminder"}</p>
+                  {applicant.nextStepDue ? <p className="text-xs text-muted">{applicant.nextStepDue}</p> : null}
+                </div>
+                <form action={updateNextStepAction.bind(null, application.id)}>
+                  <input name="nextStep" type="hidden" value="" />
+                  <input name="nextStepDue" type="hidden" value="" />
+                  <Button className="h-9 rounded-[4px] px-2" type="submit" variant="ghost" aria-label="Clear reminder">
+                    ×
+                  </Button>
+                </form>
+              </div>
+            ) : (
+              <details>
+                <summary className="cursor-pointer text-sm text-muted">+ Add reminder</summary>
+                <form action={updateNextStepAction.bind(null, application.id)} className="mt-2 space-y-2">
+                  <input
+                    name="nextStep"
+                    aria-label="Reminder"
+                    placeholder="Call Friday"
+                    className="h-9 w-full rounded-[4px] border border-border bg-white px-3 text-sm"
+                  />
+                  <input
+                    name="nextStepDue"
+                    aria-label="Reminder due date"
+                    type="date"
+                    className="h-9 w-full rounded-[4px] border border-border bg-white px-3 text-sm"
+                  />
+                  <Button className="h-9 rounded-[4px]" type="submit" variant="outline">
+                    Save reminder
+                  </Button>
+                </form>
+              </details>
+            )}
+            <div>
+              <h2 className="font-semibold">Owner</h2>
+              <div className="mt-2">
+                <OwnerSelect
+                  action={assignOwnerAction.bind(null, application.id)}
+                  admins={adminList.map((admin) => ({ id: admin.id, name: admin.name }))}
+                  ownerId={application.ownerAdminId}
+                  saved={query.saved === "owner"}
+                />
+              </div>
+            </div>
           </Card>
           <Card className="p-4">
             <h2 className="font-semibold">Note</h2>

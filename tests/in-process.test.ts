@@ -3,16 +3,15 @@ import { describe, expect, it } from "vitest";
 import { defaultNextStep, displayNextStep, isInProcess, isOverdue, sortInProcess } from "@/lib/in-process";
 
 describe("in process", () => {
-  it("uses the stage default until an override is set", () => {
-    expect(defaultNextStep("new")).toBe("Screen application");
-    expect(defaultNextStep("screening")).toBe("Send practical task");
-    expect(defaultNextStep("task_sent")).toBe("Review task, schedule interview");
-    expect(defaultNextStep("interview")).toBe("Make decision");
-    expect(defaultNextStep("offer")).toBe("Await response");
-    expect(defaultNextStep("on_hold")).toBe("Decide: resume or close");
-    expect(displayNextStep("new", null)).toBe("Screen application");
-    expect(displayNextStep("new", "  Call them  ")).toBe("Call them");
-    expect(displayNextStep("hired", null)).toBe("—");
+  it("uses the stage's what-to-do headline, not a saved reminder", () => {
+    expect(defaultNextStep("new")).toBe("Review and decide");
+    expect(defaultNextStep("screening")).toBe("Review and decide");
+    expect(defaultNextStep("task_sent")).toBe("Waiting for their reply");
+    expect(defaultNextStep("interview")).toBe("Decide after the interview");
+    expect(defaultNextStep("offer")).toBe("Waiting on their answer");
+    expect(defaultNextStep("on_hold")).toBe("On hold");
+    expect(displayNextStep("new")).toBe("Review and decide");
+    expect(displayNextStep("hired")).toBe("No action needed");
   });
 
   it("includes screening through offer, including non-US applicants, and leaves the other stages out", () => {

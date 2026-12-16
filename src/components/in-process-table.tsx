@@ -112,7 +112,10 @@ export function InProcessTable({
                     <td className="px-3 py-3">
                       {row.stageKey === "on_hold" ? <Badge variant="warning">On hold</Badge> : row.stage}
                     </td>
-                    <td className="px-3 py-3">{displayNextStep(row.stageKey, row.nextStep)}</td>
+                    <td className="px-3 py-3">
+                      <p>{displayNextStep(row.stageKey)}</p>
+                      {row.nextStep?.trim() ? <p className="text-xs text-muted">{row.nextStep.trim()}</p> : null}
+                    </td>
                     <td className="px-3 py-3">{row.owner ?? "Unassigned"}</td>
                     <td className="px-3 py-3">{row.nextStepDue ?? "—"}{overdue ? " overdue" : ""}</td>
                     <td className="px-3 py-3">{row.daysInStage}</td>

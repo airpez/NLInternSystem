@@ -79,6 +79,8 @@ export type ApplicantTableRow = {
   stageKey: string;
   createdAt: string;
   meetsHighScore: boolean;
+  nextStep: string | null;
+  nextStepDue: string | null;
 };
 
 export async function listApplications(positionSlug?: string): Promise<ApplicantTableRow[]> {
@@ -96,6 +98,8 @@ export async function listApplications(positionSlug?: string): Promise<Applicant
       state: applicants.state,
       basedIn: applicants.basedIn,
       usBased: applicants.usBased,
+      nextStep: applicants.nextStep,
+      nextStepDue: applicants.nextStepDue,
       stage: stages.label,
       stageKey: stages.key,
       stageId: stages.id,
