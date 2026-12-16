@@ -174,11 +174,37 @@ export async function scoreOneAction(formData: FormData) {
   const rubricId = String(formData.get("rubricId") ?? "");
   const rubric = await loadRubric(rubricId);
   if (!rubric) redirect(`/applications/${applicationId}?error=rubric`);
+  await applyAiScore(admin.id, applicationId, rubric, false);
+  redirect(`/applications/${applicationId}`);
+}
+
+export type ScoreRowState = { applicationId: string; review: boolean; error: string | null } | null;
+
+/** One row on a list. Each call scores only that application, so two rows can run together. */
+export async function scoreRowWithAiAction(_previous: ScoreRowState, formData: FormData): Promise<ScoreRowState> {
+  const admin = await requireAdmin();
+  const applicationId = String(formData.get("applicationId") ?? "");
+  const rubricId = String(formData.get("rubricId") ?? "");
+  const rubric = await loadRubric(rubricId);
+  if (!rubric || rubric.status === "archived") {
+    return { applicationId, review: false, error: "This position has no scoring rubric." };
+  }
+  const result = await applyAiScore(admin.id, applicationId, rubric, true);
+  return { applicationId, review: result.review, error: result.error };
+}
+
+async function applyAiScore(
+  adminId: string,
+  applicationId: string,
+  rubric: NonNullable<Awaited<ReturnType<typeof loadRubric>>>,
+  requireAi: boolean,
+) {
   const people = await subjectsForPosition(rubric.positionId);
   const person = people.find((item) => item.applicationId === applicationId);
-  if (!person) redirect(`/applications/${applicationId}`);
-  const previous = person.snapshot?.rubricId === rubric.id ? person.snapshot : null;
+  if (!person) return { review: false, error: "That applicant is not on this position." };
   const status = await scoringAiStatus();
+  if (requireAi && !status.available) return { review: false, error: status.reason };
+  const previous = person.snapshot?.rubricId === rubric.id ? person.snapshot : null;
   const suggested = status.available ? await suggestWithAi(rubric, person.subject) : null;
   const snapshot = scoreRubric({
     rubric,
@@ -190,15 +216,24 @@ export async function scoreOneAction(formData: FormData) {
   await writeScore(applicationId, rubric, snapshot);
   await getDb().insert(activities).values({
     applicationId,
-    adminId: admin.id,
+    adminId,
     actor: "admin",
     type: "score",
     body: scoreActivity(rubric.title, rubric.version, snapshot),
-    metadata: { rubricId: rubric.id, total: snapshot.total, tier: snapshot.tier, ai: status.available, aiFailed: Boolean(snapshot.aiError) },
+    metadata: { rubricId: rubric.id, total: snapshot.total, tier: snapshot.tier, ai: true, aiFailed: Boolean(snapshot.aiError) },
   });
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath("/applicants");
-  redirect(`/applications/${applicationId}`);
+  revalidatePath("/in-process");
+  const [place] = await getDb()
+    .select({ slug: positions.slug })
+    .from(applications)
+    .innerJoin(positions, eq(applications.positionId, positions.id))
+    .where(eq(applications.id, applicationId))
+    .limit(1);
+  if (place) revalidatePath(`/positions/${place.slug}`);
+  const suggestedCount = snapshot.aiInput?.factors.length ?? 0;
+  return { review: suggestedCount > 0, error: suggestedCount > 0 ? null : snapshot.aiError ?? "The AI suggestion failed." };
 }
 
 export async function acceptAiAction(formData: FormData) {

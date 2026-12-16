@@ -234,6 +234,8 @@ async function PositionContent({
         applicants={
           <ApplicantsTable
             admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))}
+            aiConfigured={aiStatus.available}
+            aiReason={aiStatus.reason}
             rows={rows}
             showPosition={false}
             variant="position"

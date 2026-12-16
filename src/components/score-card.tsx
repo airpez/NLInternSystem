@@ -20,7 +20,7 @@ export function ScoreCard({
   if (!rubric) {
     return (
       <Card className="p-4">
-        <h2 className="font-semibold">Score</h2>
+        <h2 className="font-semibold" id="score">Score</h2>
         <p className="mt-2 text-sm text-muted">This position has no rubric yet. Scores are labels only and never change the stage.</p>
       </Card>
     );
@@ -29,7 +29,7 @@ export function ScoreCard({
     <Card className="space-y-4 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Score</h2>
+          <h2 className="font-semibold" id="score">Score</h2>
           <p className="text-sm text-muted">
             {rubric.title} · v{rubric.version}. A label only. It does not change the stage or send email.
           </p>
