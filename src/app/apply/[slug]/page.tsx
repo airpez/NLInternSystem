@@ -7,6 +7,8 @@ import { formFields, forms, positions } from "@/db/schema";
 import { submitPublicForm } from "@/server/form-actions";
 import { PublicApplicationForm } from "@/components/public-application-form";
 
+export const maxDuration = 120;
+
 export default function ApplyPage({ params }: { params: Promise<{ slug: string }> }) {
   return (
     <Suspense fallback={<p className="p-8 text-sm text-muted">Loading application…</p>}>

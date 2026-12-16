@@ -4,6 +4,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 
 import { getDb } from "@/db";
 import { formFields, forms, positions } from "@/db/schema";
@@ -30,6 +31,7 @@ import { requireAdmin } from "@/server/auth";
 import { insertApplicantDocument } from "@/server/document-storage";
 import { createImportLog } from "@/server/import-log";
 import { processIntake } from "@/server/intake";
+import { scoreSubmittedApplication } from "@/server/rubric-actions";
 
 export async function createTemplateFormAction(positionId: string) {
   const admin = await requireAdmin();
@@ -273,6 +275,12 @@ export async function submitPublicForm(_previous: { errors: string[] } | null, f
     }
   }
   log.finish();
+  if (!result.duplicate) {
+    const applicationId = result.applicationId;
+    after(async () => {
+      await scoreSubmittedApplication(applicationId);
+    });
+  }
   redirect(`/apply/${slug}/thanks`);
 }
 

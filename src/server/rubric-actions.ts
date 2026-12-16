@@ -10,7 +10,9 @@ import { blankRubric, parseRubricDraft } from "@/lib/rubric";
 import { picksFromSnapshot, scoreRubric, tierLabel, type AiScoreSuggestion, type ScoreSnapshot } from "@/lib/rubric-score";
 import { requireAdmin } from "@/server/auth";
 import { scoringAiStatus, suggestWithAi } from "@/server/scoring-ai";
-import { insertRubric, loadRubric, replaceDraft, subjectsForPosition, writeScore } from "@/server/rubric-store";
+import { shouldKeepSystemScore } from "@/lib/system-score";
+import { afterApplicationScored } from "@/server/after-score";
+import { insertRubric, loadRubric, listPositionRubrics, replaceDraft, subjectsForPosition, writeScore } from "@/server/rubric-store";
 
 export async function saveRubricAction(formData: FormData) {
   await requireAdmin();
@@ -193,19 +195,70 @@ export async function scoreRowWithAiAction(_previous: ScoreRowState, formData: F
   return { applicationId, review: result.review, error: result.error };
 }
 
+/** Intake scoring. No admin session. A failure leaves the row unscored. */
+export async function scoreSubmittedApplication(applicationId: string) {
+  try {
+    const wrote = await scoreApplicationAsSystem(applicationId);
+    if (wrote) await afterApplicationScored(applicationId);
+  } catch (error) {
+    console.error(
+      `Automatic scoring failed for ${applicationId}: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+  }
+}
+
+async function scoreApplicationAsSystem(applicationId: string) {
+  const [app] = await getDb()
+    .select({ positionId: applications.positionId })
+    .from(applications)
+    .where(eq(applications.id, applicationId))
+    .limit(1);
+  if (!app) return false;
+  const choices = await listPositionRubrics(app.positionId);
+  const picked = choices.find((rubric) => rubric.status === "draft") ?? choices.find((rubric) => rubric.status === "approved");
+  if (!picked) {
+    console.error(`Automatic scoring skipped for ${applicationId}: this position has no rubric.`);
+    return false;
+  }
+  const rubric = await loadRubric(picked.id);
+  if (!rubric || rubric.status === "archived") return false;
+  const result = await applyAiScore(null, applicationId, rubric, true, "system");
+  return result.wrote;
+}
+
 async function applyAiScore(
-  adminId: string,
+  adminId: string | null,
   applicationId: string,
   rubric: NonNullable<Awaited<ReturnType<typeof loadRubric>>>,
   requireAi: boolean,
+  actor: "admin" | "system" = "admin",
 ) {
   const people = await subjectsForPosition(rubric.positionId);
   const person = people.find((item) => item.applicationId === applicationId);
-  if (!person) return { review: false, error: "That applicant is not on this position." };
+  if (!person) return { review: false, error: "That applicant is not on this position.", wrote: false };
   const status = await scoringAiStatus();
-  if (requireAi && !status.available) return { review: false, error: status.reason };
+  if (requireAi && !status.available) {
+    if (actor === "system") console.error(`Automatic scoring skipped for ${applicationId}: ${status.reason}`);
+    return { review: false, error: status.reason, wrote: false };
+  }
   const previous = person.snapshot?.rubricId === rubric.id ? person.snapshot : null;
-  const suggested = status.available ? await suggestWithAi(rubric, person.subject) : null;
+  let suggested: { suggestion: AiScoreSuggestion; error: string | null; elapsedMs: number } | null = null;
+  if (status.available) {
+    try {
+      suggested = await suggestWithAi(rubric, person.subject);
+    } catch (error) {
+      if (actor !== "system") throw error;
+      console.error(
+        `Automatic scoring failed for ${applicationId}: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+      return { review: false, error: "The AI suggestion failed.", wrote: false };
+    }
+  }
+  const suggestedFactors = suggested?.suggestion.factors.length ?? 0;
+  if (actor === "system" && !shouldKeepSystemScore({ aiAvailable: status.available, suggestedFactors })) {
+    console.error(`Automatic scoring skipped for ${applicationId}: ${suggested?.error ?? "The AI suggestion failed."}`);
+    return { review: false, error: suggested?.error ?? "The AI suggestion failed.", wrote: false };
+  }
   const snapshot = scoreRubric({
     rubric,
     subject: person.subject,
@@ -217,7 +270,7 @@ async function applyAiScore(
   await getDb().insert(activities).values({
     applicationId,
     adminId,
-    actor: "admin",
+    actor,
     type: "score",
     body: scoreActivity(rubric.title, rubric.version, snapshot),
     metadata: { rubricId: rubric.id, total: snapshot.total, tier: snapshot.tier, ai: true, aiFailed: Boolean(snapshot.aiError) },
@@ -233,7 +286,11 @@ async function applyAiScore(
     .limit(1);
   if (place) revalidatePath(`/positions/${place.slug}`);
   const suggestedCount = snapshot.aiInput?.factors.length ?? 0;
-  return { review: suggestedCount > 0, error: suggestedCount > 0 ? null : snapshot.aiError ?? "The AI suggestion failed." };
+  return {
+    review: suggestedCount > 0,
+    error: suggestedCount > 0 ? null : snapshot.aiError ?? "The AI suggestion failed.",
+    wrote: true,
+  };
 }
 
 export async function acceptAiAction(formData: FormData) {
