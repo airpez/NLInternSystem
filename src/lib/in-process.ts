@@ -1,5 +1,17 @@
 export const TERMINAL_STAGE_KEYS = ["hired", "declined", "rejected", "withdrawn"] as const;
 
+export const IN_PROCESS_STAGE_KEYS = ["screening", "task_sent", "interview", "offer"] as const;
+
+export const IN_PROCESS_STAGE_OPTIONS = ["Screening", "Communication sent", "Interview", "Offer"] as const;
+
+export function inProcessStageLabel(stageKey: string, fallback = stageKey) {
+  if (stageKey === "screening") return "Screening";
+  if (stageKey === "task_sent") return "Communication sent";
+  if (stageKey === "interview") return "Interview";
+  if (stageKey === "offer") return "Offer";
+  return fallback;
+}
+
 const DEFAULT_NEXT_STEPS: Record<string, string> = {
   new: "Screen application",
   screening: "Send practical task",
@@ -18,10 +30,8 @@ export function displayNextStep(stageKey: string, override: string | null) {
   return custom || defaultNextStep(stageKey) || "—";
 }
 
-export function isInProcess(row: { meetsRequirements: boolean; usBased: boolean | null; stageKey: string }) {
-  if (!row.meetsRequirements) return false;
-  if (row.usBased !== true) return false;
-  return !TERMINAL_STAGE_KEYS.includes(row.stageKey as (typeof TERMINAL_STAGE_KEYS)[number]);
+export function isInProcess(row: { stageKey: string }) {
+  return (IN_PROCESS_STAGE_KEYS as readonly string[]).includes(row.stageKey);
 }
 
 export function todayInNewYork(now = new Date()) {

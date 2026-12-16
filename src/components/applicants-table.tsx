@@ -22,6 +22,7 @@ import { compareScoreOrder } from "@/lib/rubric-score";
 import { ScoreCell } from "@/components/score-ai-button";
 import type { ApplicantTableRow } from "@/server/queries";
 import { assignOwnersAction } from "@/server/actions";
+import { isNewThisWeek } from "@/lib/dashboard";
 import { formatWhen, locationFlag, locationLabel, requirementText, requirementVariant, usBasedPresentation } from "@/lib/utils";
 
 type TableRow = ApplicantTableRow & {
@@ -40,6 +41,8 @@ export function ApplicantsTable({
   positionSlug = "",
   aiConfigured = false,
   aiReason = "The XAI API key is not set.",
+  score = "",
+  week = false,
 }: {
   rows: ApplicantTableRow[];
   showPosition: boolean;
@@ -49,17 +52,26 @@ export function ApplicantsTable({
   positionSlug?: string;
   aiConfigured?: boolean;
   aiReason?: string;
+  score?: "" | "high" | "needs";
+  week?: boolean;
 }) {
   const data = useMemo<TableRow[]>(
     () =>
-      rows.map((row) => ({
+      rows
+        .filter((row) => {
+          if (score === "high" && !row.meetsHighScore) return false;
+          if (score === "needs" && row.scoreKind !== "needs_scoring") return false;
+          if (week && !isNewThisWeek(new Date(row.createdAt))) return false;
+          return true;
+        })
+        .map((row) => ({
         ...row,
         location: locationLabel(row.city, row.state, row.basedIn),
         usLabel: usBasedPresentation(row.usBased).label,
         ownerFilter: row.owner ?? "Unassigned",
         meetsLabel: row.meetsRequirements ? "Meets requirements" : "Doesn't meet requirements",
       })),
-    [rows],
+    [rows, score, week],
   );
   const router = useRouter();
   const [selected, setSelected] = useState<Record<string, boolean>>({});
@@ -199,6 +211,17 @@ export function ApplicantsTable({
     return typeof found?.value === "string" ? found.value : "";
   }
 
+  function pushList(next: { score?: string; week?: boolean }) {
+    const params = new URLSearchParams();
+    if (positionSlug) params.set("position", positionSlug);
+    const scoreValue = next.score ?? score;
+    const weekValue = next.week ?? week;
+    if (scoreValue) params.set("score", scoreValue);
+    if (weekValue) params.set("week", "1");
+    const query = params.toString();
+    router.push(query ? `/applicants?${query}` : "/applicants");
+  }
+
   return (
     <div className="space-y-3">
       <div className={`grid gap-2 ${variant === "position" ? "md:grid-cols-3" : "md:grid-cols-3 xl:grid-cols-6"}`}>
@@ -215,7 +238,12 @@ export function ApplicantsTable({
             value={positionSlug}
             onChange={(event) => {
               const slug = event.target.value;
-              router.push(slug ? `/applicants?position=${encodeURIComponent(slug)}` : "/applicants");
+              const params = new URLSearchParams();
+              if (slug) params.set("position", slug);
+              if (score) params.set("score", score);
+              if (week) params.set("week", "1");
+              const query = params.toString();
+              router.push(query ? `/applicants?${query}` : "/applicants");
             }}
           >
             <option value="">All positions</option>
@@ -237,6 +265,22 @@ export function ApplicantsTable({
             value={filterValue("meetsLabel")}
             onChange={(value) => setFilter("meetsLabel", value)}
             options={["Meets requirements", "Doesn't meet requirements"]}
+          />
+        )}
+        {variant === "position" ? null : (
+          <Select
+            label="Score"
+            value={score === "high" ? "High score" : score === "needs" ? "Needs scoring" : ""}
+            onChange={(value) => pushList({ score: value === "High score" ? "high" : value === "Needs scoring" ? "needs" : "" })}
+            options={["High score", "Needs scoring"]}
+          />
+        )}
+        {variant === "position" ? null : (
+          <Select
+            label="Arrived"
+            value={week ? "This week" : ""}
+            onChange={(value) => pushList({ week: value === "This week" })}
+            options={["This week"]}
           />
         )}
       </div>

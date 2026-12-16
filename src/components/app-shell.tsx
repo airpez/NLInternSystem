@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, ListChecks, LogOut, Settings, Upload, Users } from "lucide-react";
+import { Briefcase, LayoutDashboard, ListChecks, LogOut, Settings, Upload, Users } from "lucide-react";
 
 import { signOutAction } from "@/server/actions";
 
 const links = [
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/applicants", label: "Applicants", icon: Users },
   { href: "/in-process", label: "In Process", icon: ListChecks },
   { href: "/positions", label: "Positions", icon: Briefcase },

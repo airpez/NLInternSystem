@@ -7,7 +7,7 @@ import { listActiveAdmins, listApplications, listPositions } from "@/server/quer
 
 export const maxDuration = 120;
 
-export default function ApplicantsPage({ searchParams }: { searchParams: Promise<{ position?: string }> }) {
+export default function ApplicantsPage({ searchParams }: { searchParams: Promise<{ position?: string; score?: string; week?: string }> }) {
   return (
     <Suspense fallback={<p className="text-sm text-muted">Loading applicants…</p>}>
       <ApplicantsContent searchParams={searchParams} />
@@ -15,7 +15,7 @@ export default function ApplicantsPage({ searchParams }: { searchParams: Promise
   );
 }
 
-async function ApplicantsContent({ searchParams }: { searchParams: Promise<{ position?: string }> }) {
+async function ApplicantsContent({ searchParams }: { searchParams: Promise<{ position?: string; score?: string; week?: string }> }) {
   const query = await searchParams;
   const [rows, admins, positions, ai] = await Promise.all([
     listApplications(),
@@ -39,7 +39,9 @@ async function ApplicantsContent({ searchParams }: { searchParams: Promise<{ pos
         positionSlug={selected?.slug ?? ""}
         positions={choices}
         rows={visible}
+        score={query.score === "high" || query.score === "needs" ? query.score : ""}
         showPosition
+        week={query.week === "1"}
       />
     </div>
   );
