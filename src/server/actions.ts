@@ -95,9 +95,10 @@ export async function assignOwnerAction(applicationId: string, formData: FormDat
     body: nextOwner ? `Owner set to ${nextOwner.name}.` : "Owner cleared.",
   });
   revalidatePath("/applicants");
+  revalidatePath("/in-process");
   revalidatePath(`/positions/${current.positionSlug}`);
   revalidatePath(`/applications/${applicationId}`);
-  redirect(`/applications/${applicationId}`);
+  redirect(`/applications/${applicationId}?saved=owner`);
 }
 
 export async function assignOwnersAction(formData: FormData) {
@@ -152,7 +153,7 @@ export async function updateNextStepAction(applicationId: string, formData: Form
     adminId: admin.id,
     actor: "admin",
     type: "note",
-    body: nextStep ? `Next step set to ${nextStep}.` : "Next step cleared. The stage default will show.",
+    body: nextStep ? `Reminder set to ${nextStep}${nextStepDue ? `, due ${nextStepDue}` : ""}.` : "Reminder cleared.",
   });
   revalidatePath("/in-process");
   revalidatePath(`/applications/${applicationId}`);

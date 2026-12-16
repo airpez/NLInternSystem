@@ -1,3 +1,5 @@
+import { whatToDo } from "@/lib/what-to-do";
+
 export const TERMINAL_STAGE_KEYS = ["hired", "declined", "rejected", "withdrawn"] as const;
 
 export const IN_PROCESS_STAGE_KEYS = ["screening", "task_sent", "interview", "offer"] as const;
@@ -12,22 +14,13 @@ export function inProcessStageLabel(stageKey: string, fallback = stageKey) {
   return fallback;
 }
 
-const DEFAULT_NEXT_STEPS: Record<string, string> = {
-  new: "Screen application",
-  screening: "Send practical task",
-  task_sent: "Review task, schedule interview",
-  interview: "Make decision",
-  offer: "Await response",
-  on_hold: "Decide: resume or close",
-};
-
 export function defaultNextStep(stageKey: string) {
-  return DEFAULT_NEXT_STEPS[stageKey] ?? null;
+  return whatToDo(stageKey).headline || null;
 }
 
-export function displayNextStep(stageKey: string, override: string | null) {
-  const custom = override?.trim();
-  return custom || defaultNextStep(stageKey) || "—";
+/** The list and the applicant page show the stage task. A reminder does not replace it. */
+export function displayNextStep(stageKey: string) {
+  return defaultNextStep(stageKey) || "—";
 }
 
 export function isInProcess(row: { stageKey: string }) {

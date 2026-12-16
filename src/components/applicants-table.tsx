@@ -23,6 +23,7 @@ import { ScoreCell } from "@/components/score-ai-button";
 import type { ApplicantTableRow } from "@/server/queries";
 import { assignOwnersAction } from "@/server/actions";
 import { isNewThisWeek } from "@/lib/dashboard";
+import { displayNextStep } from "@/lib/in-process";
 import { formatWhen, locationFlag, locationLabel, requirementText, requirementVariant, usBasedPresentation } from "@/lib/utils";
 
 type TableRow = ApplicantTableRow & {
@@ -156,6 +157,19 @@ export function ApplicantsTable({
         : []),
       scoreColumn,
       { accessorKey: "stage", header: "Stage", filterFn: exactFilter },
+      {
+        id: "nextStep",
+        header: "Next step",
+        accessorFn: (row) => displayNextStep(row.stageKey),
+        cell: ({ row }) => (
+          <div>
+            <p>{displayNextStep(row.original.stageKey)}</p>
+            {row.original.nextStep?.trim() || row.original.nextStepDue ? (
+              <p className="text-xs text-muted">{[row.original.nextStep?.trim(), row.original.nextStepDue].filter(Boolean).join(" · ")}</p>
+            ) : null}
+          </div>
+        ),
+      },
       {
         accessorKey: "lastActivityAt",
         header: "Last activity",

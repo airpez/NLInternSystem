@@ -8,6 +8,7 @@ const buttonVariants = cva(
       variant: {
         default: "bg-accent text-accent-foreground hover:bg-[#1d4a51]",
         outline: "border border-border bg-card hover:bg-[#f7f3ea]",
+        destructiveOutline: "border border-[#9b3b2f] bg-card text-[#9b3b2f] hover:bg-[#f8ebe3]",
         ghost: "hover:bg-black/5",
       },
       size: {

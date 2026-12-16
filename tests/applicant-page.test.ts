@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { emailCopyText, gmailComposeLink } from "@/lib/gmail-compose";
 import { scoreHighlights } from "@/lib/score-highlights";
-import { nextPipelineStep, stageActionFor } from "@/lib/stage-next";
+import { nextPipelineStep } from "@/lib/stage-next";
+import { decisionButton, whatToDo } from "@/lib/what-to-do";
 import { workLinksFrom } from "@/lib/work-links";
 import type { FactorScore } from "@/lib/rubric-score";
 
@@ -34,10 +35,17 @@ describe("applicant page helpers", () => {
     expect(nextPipelineStep("on_hold")).toBeNull();
   });
 
-  it("offers the invitation only for New and Screening", () => {
-    expect(stageActionFor("new")?.label).toBe("Email invitation to meet");
-    expect(stageActionFor("screening")?.toStageKey).toBe("task_sent");
-    expect(stageActionFor("interview")).toBeNull();
+  it("gives New and Screening the same review decision", () => {
+    expect(whatToDo("new").headline).toBe("Review and decide");
+    expect(whatToDo("screening").buttons.map((button) => button.label)).toEqual(["Email invitation to meet", "Reject"]);
+    expect(decisionButton("new", "reject")?.toStageKey).toBe("rejected");
+    expect(decisionButton("new", "reject")?.offerDeclineEmail).toBe(true);
+    expect(whatToDo("task_sent").buttons.map((button) => button.toStageKey)).toEqual(["interview", "withdrawn"]);
+    expect(whatToDo("interview").buttons.map((button) => button.label)).toEqual(["Move to offer", "Decline"]);
+    expect(whatToDo("offer").buttons.map((button) => button.toStageKey)).toEqual(["hired", "declined"]);
+    expect(whatToDo("hired").terminal).toBe(true);
+    expect(whatToDo("rejected").buttons).toEqual([]);
+    expect(decisionButton("interview", "invite")).toBeNull();
   });
 
   it("keeps a short Gmail URL and falls back when the body is huge", () => {

@@ -14,12 +14,14 @@ export function ApplicantHighlights({
   rules,
   links,
   scoring,
+  aside,
 }: {
   usBased: boolean | null;
   snapshot: ScoreSnapshot | null;
   rules: RubricRules | null;
   links: WorkLink[];
   scoring: ReactNode;
+  aside?: ReactNode;
 }) {
   const shown = snapshot && rules ? displayScore(snapshot.factors, rules) : null;
   const highlights = snapshot ? scoreHighlights(snapshot.factors) : null;
@@ -27,6 +29,7 @@ export function ApplicantHighlights({
   return (
     <DisclosureCard
       title="Highlights"
+      aside={aside}
       preview={
         <span className="block space-y-3">
           <span className="flex flex-wrap items-end justify-between gap-3">

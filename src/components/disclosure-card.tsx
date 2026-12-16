@@ -9,10 +9,12 @@ export function DisclosureCard({
   title,
   preview,
   children,
+  aside,
 }: {
   title: string;
   preview: ReactNode;
   children: ReactNode;
+  aside?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -22,9 +24,12 @@ export function DisclosureCard({
           <ChevronRight className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} />
         </CollapsibleTrigger>
         <div className="min-w-0 flex-1 pb-4">
-          <button className="font-semibold" type="button" onClick={() => setOpen((value) => !value)}>
-            {title}
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button className="font-semibold" type="button" onClick={() => setOpen((value) => !value)}>
+              {title}
+            </button>
+            {aside}
+          </div>
           <div
             className="mt-3"
             onClick={(event) => {
