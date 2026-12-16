@@ -13,6 +13,7 @@ import {
   type AiProvider,
   type AiSettings,
 } from "@/lib/ai-settings";
+import { readActiveConnection } from "@/server/ai-connection-store";
 
 const AI_KEY = "ai";
 const TIMEOUT_MS = 20_000;
@@ -42,13 +43,19 @@ export type ChatPromptOptions = {
   maxTokens?: number;
   temperature?: number;
   reasoningEffort?: "low";
+  apiKey?: string;
 };
 
 /** Send one chat prompt using the saved endpoint and the env key. The key stays in the request header. */
 export async function sendChatPrompt(prompt: string, override?: Partial<AiSettings>, options?: ChatPromptOptions) {
+  const active = options?.apiKey ? null : await readActiveConnection();
   const saved = await loadAiRuntime();
-  const settings = parseAiSettings({ ...saved, ...override });
-  const key = aiKeyFromEnv(settings.provider);
+  const settings = parseAiSettings(
+    active
+      ? { provider: active.provider, endpointUrl: active.endpointUrl, model: active.model, ...override }
+      : { ...saved, ...override },
+  );
+  const key = options?.apiKey || active?.apiKey || aiKeyFromEnv(settings.provider);
   const status = keyStatus(settings.provider, { xai: settings.provider === "grok" ? key : "", custom: settings.provider === "custom" ? key : "" });
   if (status === "missing") {
     throw new AiRequestError("The API key is missing.");

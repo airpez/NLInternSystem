@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { AiConnections } from "@/components/ai-connections";
 import { AiSettingsForm } from "@/components/ai-settings-form";
 import { Card } from "@/components/ui/card";
 import { keyStatus } from "@/lib/ai-settings";
 import { loadAiRuntime } from "@/server/ai-client";
+import { listAiConnections } from "@/server/ai-connection-store";
 
 export default function AiSettingsPage({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string }> }) {
   return (
@@ -17,6 +19,7 @@ export default function AiSettingsPage({ searchParams }: { searchParams: Promise
 async function AiSettingsContent({ searchParams }: { searchParams: Promise<{ error?: string; saved?: string }> }) {
   const params = await searchParams;
   const settings = await loadAiRuntime();
+  const listed = await listAiConnections(settings);
   return (
     <div className="space-y-5">
       <header>
@@ -30,6 +33,10 @@ async function AiSettingsContent({ searchParams }: { searchParams: Promise<{ err
       </header>
       {params.error === "invalid" ? <p className="text-sm text-warning">Enter an http or https endpoint and a model.</p> : null}
       {params.saved === "1" ? <p className="text-sm text-muted">Saved. The API key was not stored.</p> : null}
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Connections</h2>
+        <AiConnections connections={listed.connections} secretReady={listed.secretReady} tableReady={listed.tableReady} />
+      </Card>
       <Card className="p-4">
         <AiSettingsForm
           provider={settings.provider}
