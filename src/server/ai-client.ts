@@ -38,6 +38,10 @@ export type ChatPromptOptions = {
   maxChars?: number;
   json?: boolean;
   timeoutMs?: number;
+  signal?: AbortSignal;
+  maxTokens?: number;
+  temperature?: number;
+  reasoningEffort?: "low";
 };
 
 /** Send one chat prompt using the saved endpoint and the env key. The key stays in the request header. */
@@ -57,11 +61,14 @@ export async function sendChatPrompt(prompt: string, override?: Partial<AiSettin
   if (key) headers.authorization = `Bearer ${key}`;
   const messages = [{ role: "user", content: prompt }];
   const jsonMode = options?.json === true;
+  const sampling = chatSampling(settings.provider, options);
   const body =
     settings.provider === "ollama"
-      ? { model: settings.model, messages, stream: false, ...(jsonMode ? { format: "json" } : {}) }
-      : { model: settings.model, messages, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) };
+      ? { model: settings.model, messages, stream: false, ...(jsonMode ? { format: "json" } : {}), ...sampling }
+      : { model: settings.model, messages, ...(jsonMode ? { response_format: { type: "json_object" } } : {}), ...sampling };
   const timeoutMs = options?.timeoutMs ?? TIMEOUT_MS;
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = options?.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal;
   const started = Date.now();
   let response: Response;
   try {
@@ -69,9 +76,10 @@ export async function sendChatPrompt(prompt: string, override?: Partial<AiSettin
       method: "POST",
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
   } catch (error) {
+    if (options?.signal?.aborted) throw new AiRequestError("Stopped after 75s.");
     const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     throw new AiRequestError(timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s.` : "Could not reach the endpoint.");
   }
@@ -88,6 +96,23 @@ export async function sendChatPrompt(prompt: string, override?: Partial<AiSettin
   }
   const text = scrubSecret(readChatText(settings.provider, parsed) || raw, [key]).slice(0, options?.maxChars ?? 200);
   return { text, elapsedMs };
+}
+
+function chatSampling(provider: AiProvider, options?: ChatPromptOptions) {
+  if (options?.temperature == null && options?.maxTokens == null && !options?.reasoningEffort) return {};
+  if (provider === "ollama") {
+    return {
+      options: {
+        ...(options.temperature == null ? {} : { temperature: options.temperature }),
+        ...(options.maxTokens == null ? {} : { num_predict: options.maxTokens }),
+      },
+    };
+  }
+  return {
+    ...(options?.temperature == null ? {} : { temperature: options.temperature }),
+    ...(options?.maxTokens == null ? {} : { max_tokens: options.maxTokens }),
+    ...(options?.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
+  };
 }
 
 export class AiRequestError extends Error {

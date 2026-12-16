@@ -235,14 +235,15 @@ export async function acceptAiAction(formData: FormData) {
 
 function aiCarry(
   previous: ScoreSnapshot | null,
-  suggested: { suggestion: AiScoreSuggestion | null; error: string | null; elapsedMs: number } | null,
+  suggested: { suggestion: AiScoreSuggestion; error: string | null; elapsedMs: number } | null,
   aiAvailable: boolean,
 ) {
   if (suggested) {
+    const hasWork = suggested.suggestion.factors.length > 0 || (suggested.suggestion.errors?.length ?? 0) > 0;
     return {
-      ai: suggested.suggestion ?? previous?.aiInput ?? null,
+      ai: hasWork ? suggested.suggestion : previous?.aiInput ?? null,
       aiAvailable,
-      aiError: suggested.suggestion ? null : suggested.error,
+      aiError: suggested.suggestion.factors.length ? null : suggested.error,
       aiElapsedMs: suggested.elapsedMs,
     };
   }
@@ -263,11 +264,16 @@ function picksFromSuggestion(suggestion: AiScoreSuggestion) {
 }
 
 function scoreActivity(title: string, version: number, snapshot: ScoreSnapshot) {
+  const suggested = snapshot.aiInput?.factors.length ?? 0;
+  const failed = snapshot.aiInput?.errors?.length ?? 0;
+  if (suggested && failed) {
+    return `Scored with ${title} v${version}. The AI suggested ${suggested} factors. ${failed} failed. Stage was not changed.`;
+  }
   if (snapshot.aiError) {
     return `Scored with ${title} v${version}. The AI suggestion failed: ${snapshot.aiError} Stage was not changed.`;
   }
   if (snapshot.aiInput) {
-    return `Scored with ${title} v${version}. The AI suggested ${snapshot.aiInput.factors.length} factors. Stage was not changed.`;
+    return `Scored with ${title} v${version}. The AI suggested ${suggested} factors. Stage was not changed.`;
   }
   return `Scored with ${title} v${version}. Stage was not changed.`;
 }

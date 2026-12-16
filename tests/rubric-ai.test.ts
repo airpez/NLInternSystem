@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { parseAiSuggestion, rubricJudgmentPrompt } from "@/lib/rubric-ai";
+import { grokReasoningEffort } from "@/lib/ai-settings";
+import { factorJudgmentPrompt, parseAiSuggestion, parseFactorSuggestion } from "@/lib/rubric-ai";
 import { jeremyRubric } from "@/lib/rubric";
 import type { ScoreSubject } from "@/lib/rubric-score";
 
@@ -28,15 +29,30 @@ const subject: ScoreSubject = {
 };
 
 describe("rubric AI suggestion", () => {
-  it("asks for every factor from the uploaded documents", () => {
-    const prompt = rubricJudgmentPrompt(rubric, subject);
-    expect(prompt).toMatch(/every factor/);
+  it("asks for one factor from the uploaded documents", () => {
+    const prompt = factorJudgmentPrompt(rubric.factors[0], subject);
+    expect(prompt).toMatch(/this one factor/);
     expect(prompt).toMatch(/Uploaded documents/);
     expect(prompt).toMatch(/Docker pipeline/);
-    expect(prompt).toMatch(/Form answers, extra context/);
+    expect(prompt).toMatch(/Form answers/);
     expect(prompt).toMatch(/hands_on/);
-    expect(prompt).toMatch(/outside_us/);
+    expect(prompt).not.toMatch(/tech_stack/);
     expect(prompt).not.toMatch(/us_based/);
+  });
+
+  it("reads one factor's JSON and drops a level id that factor does not have", () => {
+    const hands = rubric.factors[0];
+    expect(parseFactorSuggestion('{"levelId":"both","reason":"Both.","evidence":"Docker and an LLM app."}', hands)?.levelId).toBe("both");
+    expect(parseFactorSuggestion('{"levelId":"not-a-level","reason":"Nope.","evidence":"x"}', hands)).toBeNull();
+    expect(() => parseFactorSuggestion("not json", hands)).toThrow(/JSON/);
+  });
+
+  it("sets reasoning effort low only for documented grok-4 models", () => {
+    expect(grokReasoningEffort("grok", "grok-4.7")).toBe("low");
+    expect(grokReasoningEffort("grok", "grok-4.7-latest")).toBe("low");
+    expect(grokReasoningEffort("grok", "grok-3")).toBeUndefined();
+    expect(grokReasoningEffort("ollama", "grok-4.7")).toBeUndefined();
+    expect(grokReasoningEffort("custom", "grok-4.7")).toBeUndefined();
   });
 
   it("keeps valid levels and drops a level id the rubric does not have", () => {

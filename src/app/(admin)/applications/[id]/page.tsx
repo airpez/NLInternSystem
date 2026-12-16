@@ -17,6 +17,8 @@ import { scoringAiStatus } from "@/server/scoring-ai";
 import { editableRubric, listPositionRubrics } from "@/server/rubric-store";
 import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
 
+export const maxDuration = 120;
+
 export default function ApplicationPage({
   params,
   searchParams,

@@ -1,3 +1,4 @@
+import { PendingButton } from "@/components/pending-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -61,18 +62,14 @@ export function ScoreCard({
           <form action={scoreOneAction}>
             <input name="applicationId" type="hidden" value={applicationId} />
             <input name="rubricId" type="hidden" value={rubric.id} />
-            <Button type="submit" variant="outline">
-              Score with this rubric
-            </Button>
+            <PendingButton idle="Score with this rubric" pending="Asking the AI…" />
           </form>
         ) : null}
         {snapshot && aiConfigured ? (
           <form action={scoreOneAction}>
             <input name="applicationId" type="hidden" value={applicationId} />
             <input name="rubricId" type="hidden" value={rubric.id} />
-            <Button type="submit" variant="outline">
-              Re-run AI
-            </Button>
+            <PendingButton idle="Re-run AI" pending="Asking the AI…" />
           </form>
         ) : null}
         {snapshot?.aiInput?.factors.length ? (
@@ -88,7 +85,17 @@ export function ScoreCard({
       <div className="space-y-4">
         {rubric.factors.map((factor) => {
           const scored = snapshot?.factors.find((item) => item.key === factor.key) ?? null;
-          return <FactorRow key={factor.key} applicationId={applicationId} factor={factor} rubricId={rubric.id} scored={scored} />;
+          const aiError = snapshot?.aiInput?.errors?.find((item) => item.key === factor.key)?.message;
+          return (
+            <FactorRow
+              key={factor.key}
+              aiError={aiError}
+              applicationId={applicationId}
+              factor={factor}
+              rubricId={rubric.id}
+              scored={scored}
+            />
+          );
         })}
       </div>
       {snapshot?.aiError ? <p className="text-sm text-warning">{snapshot.aiError}</p> : null}
@@ -110,11 +117,13 @@ function FactorRow({
   rubricId,
   factor,
   scored,
+  aiError,
 }: {
   applicationId: string;
   rubricId: string;
   factor: FactorDef;
   scored: FactorScore | null;
+  aiError?: string;
 }) {
   const applied = scored?.applied;
   return (
@@ -131,6 +140,7 @@ function FactorRow({
           {scored.ai.evidence ? ` “${scored.ai.evidence}”` : ""}
         </p>
       ) : null}
+      {aiError && !scored?.ai ? <p className="text-sm text-warning">{aiError}</p> : null}
       {scored?.auto ? <p className="text-sm">Auto: {scored.auto.points} · {scored.auto.label}. {scored.auto.evidence}</p> : null}
       {!scored?.auto && !scored?.ai ? <p className="text-sm text-muted">No auto score. Pick the level the evidence supports.</p> : null}
       {scored?.reviewer ? <p className="text-sm">Reviewer: {scored.reviewer.points} · {scored.reviewer.label}</p> : null}

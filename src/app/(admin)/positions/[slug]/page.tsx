@@ -26,6 +26,8 @@ import { scoringAiStatus } from "@/server/scoring-ai";
 import { copyRubricAction, createDraftRubricAction } from "@/server/rubric-actions";
 import { editableRubric, listPositionRubrics, listRubricChoices, subjectsForPosition } from "@/server/rubric-store";
 
+export const maxDuration = 120;
+
 export default function PositionPage({
   params,
   searchParams,

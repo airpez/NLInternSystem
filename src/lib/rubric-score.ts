@@ -52,6 +52,7 @@ export type AiFactorSuggestion = {
 export type AiScoreSuggestion = {
   factors: AiFactorSuggestion[];
   flagIds: string[];
+  errors?: { key: string; message: string }[];
 };
 
 export type FactorScore = {

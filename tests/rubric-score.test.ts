@@ -102,6 +102,12 @@ describe("position rubric", () => {
       }),
     });
     expect(scored.factors.every((factor) => factor.auto == null)).toBe(true);
+    const authorized = scoreRubric({
+      rubric,
+      subject: subject({ hasResumeFile: true, applicant: { usBased: true, school: "Liberty University" } }),
+    });
+    expect(authorized.factors.find((factor) => factor.key === "work_auth")?.auto).toBeNull();
+    expect(JSON.stringify(authorized.factors)).not.toContain("US-based: yes");
     expect(scored.factors.every((factor) => factor.applied == null)).toBe(true);
     expect(scored.manualKeys).toContain("hands_on");
     expect(scored.manualKeys).toContain("work_auth");

@@ -62,6 +62,13 @@ export function isHttpUrl(value: string) {
   }
 }
 
+/** grok-4.7, 4.6, 4.5, 4.3, and 4.20 document reasoning_effort "low". Other models are left unset so a request does not 400. */
+export function grokReasoningEffort(provider: AiProvider, model: string): "low" | undefined {
+  if (provider !== "grok") return undefined;
+  if (/^grok-4\.(3|5|6|7|20)(\b|-)/.test(model.trim())) return "low";
+  return undefined;
+}
+
 export function chatRequestUrl(provider: AiProvider, endpointUrl: string) {
   const base = endpointUrl.replace(/\/$/, "");
   if (provider === "ollama") {

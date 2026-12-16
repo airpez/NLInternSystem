@@ -1,10 +1,54 @@
 import type { FactorDef, RubricDraft } from "@/lib/rubric";
 import { documentContext, type AiFactorSuggestion, type AiScoreSuggestion, type ScoreSubject } from "@/lib/rubric-score";
 
+const DOCUMENT_CHARS = 4_000;
+const ANSWER_CHARS = 2_000;
+
 /**
- * One prompt for every factor. The model judges the uploaded documents.
+ * One short prompt for a single factor. The model judges the uploaded documents.
  * A bad level id is dropped. It never changes a stage.
  */
+
+export function factorJudgmentPrompt(factor: FactorDef, subject: ScoreSubject): string {
+  const lines = [
+    "Score this one factor from the uploaded documents.",
+    "Form answers are extra context when they are present.",
+    "Use the lowest level the evidence supports.",
+    "If it is not stated, use the lowest level.",
+    "Never guess.",
+    "Quote one short line.",
+    "Return JSON only.",
+    jsonShape(factor),
+    factorBlock(factor),
+    "Uploaded documents:",
+    subject.resumeText.trim().slice(0, DOCUMENT_CHARS) || "(no uploaded document text)",
+    "Form answers:",
+    JSON.stringify(subject.answers ?? {}).slice(0, ANSWER_CHARS),
+  ];
+  return lines.join("\n");
+}
+
+export function parseFactorSuggestion(text: string, factor: FactorDef): AiFactorSuggestion | null {
+  const parsed = extractJson(text);
+  const record = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  if (Array.isArray(record.factors)) {
+    for (const raw of record.factors) {
+      const suggestion = normalizeFactor(raw, [factor]);
+      if (suggestion) return suggestion;
+    }
+    return null;
+  }
+  return normalizeFactor({ ...record, key: factor.key }, [factor]);
+}
+
+function jsonShape(factor: FactorDef): string {
+  if (factor.style === "count") return '{"count":0,"reason":"short","evidence":"quoted line"}';
+  if (factor.style === "sum_parts") {
+    const parts = (factor.parts ?? []).map((part) => `"${part.id}":"level_id"`).join(",");
+    return `{"parts":{${parts}},"reason":"short","evidence":"quoted line"}`;
+  }
+  return '{"levelId":"level_id","reason":"short","evidence":"quoted line"}';
+}
 
 export function rubricJudgmentPrompt(rubric: Pick<RubricDraft, "factors" | "rules">, subject: ScoreSubject): string {
   const lines = [
