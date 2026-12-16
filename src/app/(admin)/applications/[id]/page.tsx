@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
-import { ApplicantActions } from "@/components/applicant-actions";
 import { ApplicantDocuments } from "@/components/applicant-documents";
 import { ApplicantHighlights } from "@/components/applicant-highlights";
 import { DisclosureCard } from "@/components/disclosure-card";
+import { RescoreButton, WhatToDoCard } from "@/components/what-to-do-card";
 import { ScoreCard } from "@/components/score-card";
 import { StageTimeline } from "@/components/stage-timeline";
 import { Badge } from "@/components/ui/badge";
@@ -19,9 +19,10 @@ import { firstNameFrom, renderTemplate } from "@/lib/email";
 import { emailCopyText, gmailComposeLink } from "@/lib/gmail-compose";
 import { displayNextStep } from "@/lib/in-process";
 import { readSnapshot } from "@/lib/rubric-score";
-import { INVITATION_BODY, INVITATION_SUBJECT, nextPipelineStep, stageActionFor } from "@/lib/stage-next";
+import { INVITATION_BODY, INVITATION_SUBJECT } from "@/lib/stage-next";
+import { DECLINE_BODY, DECLINE_SUBJECT, whatToDo } from "@/lib/what-to-do";
 import { STAGE_LABELS } from "@/lib/stage-timeline";
-import { addNoteAction, assignOwnerAction, changeStageAction, updateNextStepAction } from "@/server/actions";
+import { addNoteAction, assignOwnerAction, updateNextStepAction } from "@/server/actions";
 import { getCurrentAdmin } from "@/server/auth";
 import { getApplicationDetail, listActiveAdmins, listStages } from "@/server/queries";
 import { scoringAiStatus } from "@/server/scoring-ai";
@@ -71,31 +72,35 @@ async function ApplicationContent({
   const ownerEmail = application.ownerAdminId
     ? (await db.select({ email: admins.email }).from(admins).where(eq(admins.id, application.ownerAdminId)).limit(1))[0]?.email
     : null;
-  const [template] = await db.select().from(emailTemplates).where(eq(emailTemplates.key, "invitation_to_meet")).limit(1);
-  const action = stageActionFor(stage.key);
-  const nextStep = nextPipelineStep(stage.key);
+  const templates = await db
+    .select()
+    .from(emailTemplates)
+    .where(inArray(emailTemplates.key, ["invitation_to_meet", "application_declined"]));
+  const invitation = templates.find((item) => item.key === "invitation_to_meet");
+  const declined = templates.find((item) => item.key === "application_declined");
+  const decision = whatToDo(stage.key);
   const senderEmail = ownerEmail || current.email || "";
   const senderName = ownerName || current.admin?.name || "";
-  const subject = renderTemplate(template?.subject || INVITATION_SUBJECT, {
+  const mergeValues = {
     first_name: firstNameFrom(applicant.name),
     position_title: position.title,
     owner_name: senderName,
     applicant_name: applicant.name,
+  };
+  const inviteSubject = renderTemplate(invitation?.subject || INVITATION_SUBJECT, mergeValues);
+  const inviteBody = renderTemplate(invitation?.body || INVITATION_BODY, mergeValues);
+  const declineSubject = renderTemplate(declined?.subject || DECLINE_SUBJECT, mergeValues);
+  const declineBody = renderTemplate(declined?.body || DECLINE_BODY, mergeValues);
+  const invite = applicant.email
+    ? gmailComposeLink({ ownerEmail: senderEmail, to: applicant.email, subject: inviteSubject, body: inviteBody })
+    : null;
+  const declineEmail = applicant.email
+    ? gmailComposeLink({ ownerEmail: senderEmail, to: applicant.email, subject: declineSubject, body: declineBody })
+    : null;
+  const reachedEntry = timeline.find((item) => {
+    const toStage = typeof item.metadata?.toStage === "string" ? item.metadata.toStage : null;
+    return item.type === "stage_change" && toStage === stage.key;
   });
-  const body = renderTemplate(template?.body || INVITATION_BODY, {
-    first_name: firstNameFrom(applicant.name),
-    position_title: position.title,
-    owner_name: senderName,
-    applicant_name: applicant.name,
-  });
-  const invite =
-    action && applicant.email
-      ? {
-          ...gmailComposeLink({ ownerEmail: senderEmail, to: applicant.email, subject, body }),
-          copyText: emailCopyText(subject, body),
-          hint: action.hint,
-        }
-      : null;
   const links = workLinksFrom({
     githubUrl: applicant.githubUrl,
     linkedinUrl: applicant.linkedinUrl,
@@ -114,7 +119,7 @@ async function ApplicationContent({
           <h1 className="text-3xl font-semibold tracking-tight">{applicant.name}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
             <Badge variant="accent">{STAGE_LABELS[stage.key] ?? stage.label}</Badge>
-            {nextStep ? <span className="text-muted">Next step → {nextStep.label}</span> : null}
+            <span className="text-muted">To do: {decision.todo}</span>
           </p>
           <p className="mt-2 text-sm text-muted">
             <Link href={`/positions/${position.slug}`}>{position.title}</Link>
@@ -129,30 +134,31 @@ async function ApplicationContent({
           <h2 className="sr-only">Stage</h2>
           <StageTimeline stageKey={stage.key} history={timeline} />
         </div>
-        <ApplicantActions
+        <WhatToDoCard
           aiConfigured={aiStatus.available}
           applicationId={application.id}
+          copyText={applicant.email ? emailCopyText(inviteSubject, inviteBody) : null}
+          decision={decision}
+          declineEmail={declineEmail}
           invite={invite}
+          reachedOn={decision.terminal ? formatWhen(reachedEntry?.createdAt ?? application.stageEnteredAt) : null}
           rubricId={rubric?.id ?? null}
           scored={Boolean(snapshot)}
+          stageId={application.stageId}
+          stages={stageList.map((item) => ({ id: item.id, label: STAGE_LABELS[item.key] ?? item.label }))}
         />
-        <details className="text-sm">
-          <summary className="cursor-pointer text-muted">Change stage manually</summary>
-          <form action={changeStageAction.bind(null, application.id)} className="mt-2 flex flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor="stage-select">Stage</label>
-            <select id="stage-select" className="h-9 rounded-md border border-border bg-white px-3 text-sm" name="stageId" defaultValue={application.stageId}>
-              {stageList.map((item) => (
-                <option key={item.id} value={item.id}>{STAGE_LABELS[item.key] ?? item.label}</option>
-              ))}
-            </select>
-            <Button type="submit" variant="outline">Update stage</Button>
-          </form>
-        </details>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <div className="space-y-3">
-          <ApplicantHighlights links={links} rules={rubric?.rules ?? null} scoring={<ScoreCard aiConfigured={aiStatus.available} applicationId={application.id} rubric={rubric} snapshot={snapshot} />} snapshot={snapshot} usBased={applicant.usBased} />
+          <ApplicantHighlights
+            aside={rubric && aiStatus.available ? <RescoreButton applicationId={application.id} rubricId={rubric.id} scored={Boolean(snapshot)} /> : null}
+            links={links}
+            rules={rubric?.rules ?? null}
+            scoring={<ScoreCard aiConfigured={aiStatus.available} applicationId={application.id} rubric={rubric} snapshot={snapshot} />}
+            snapshot={snapshot}
+            usBased={applicant.usBased}
+          />
           <DisclosureCard
             title="Form answers"
             preview={
@@ -231,7 +237,7 @@ async function ApplicationContent({
                 defaultValue={applicant.nextStepDue ?? ""}
                 className="h-9 w-full rounded-md border border-border bg-white px-3 text-sm"
               />
-              <Button type="submit" variant="outline">
+              <Button className="h-9 rounded-[4px]" type="submit" variant="outline">
                 Save next step
               </Button>
             </form>
@@ -245,7 +251,7 @@ async function ApplicationContent({
                   </option>
                 ))}
               </select>
-              <Button type="submit" variant="outline">
+              <Button className="h-9 rounded-[4px]" type="submit" variant="outline">
                 Assign owner
               </Button>
             </form>
@@ -254,7 +260,7 @@ async function ApplicationContent({
             <h2 className="font-semibold">Note</h2>
             <form action={addNoteAction.bind(null, application.id)} className="mt-2 space-y-2">
               <Textarea name="body" placeholder="What happened?" required />
-              <Button type="submit" variant="outline">
+              <Button className="h-9 rounded-[4px]" type="submit" variant="outline">
                 Add note
               </Button>
             </form>

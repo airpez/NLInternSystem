@@ -1,6 +1,9 @@
 import { buildStageTimeline, type StageHistoryEntry, type TimelineDot } from "@/lib/stage-timeline";
 import { formatWhen } from "@/lib/utils";
 
+const MAIN_KEYS = ["new", "screening", "task_sent", "interview", "offer", "hired"] as const;
+const SIDE_KEYS = ["declined", "rejected", "withdrawn"] as const;
+
 export function StageTimeline({
   stageKey,
   history,
@@ -17,43 +20,48 @@ export function StageTimeline({
       metadata: entry.metadata,
     })),
   });
-  const offer = timeline.branches.find((branch) => branch.key === "offer");
-  const rejected = timeline.branches.find((branch) => branch.key === "rejected");
-  const withdrawn = timeline.branches.find((branch) => branch.key === "withdrawn");
+  const dots = new Map<string, TimelineDot>();
+  for (const step of timeline.steps) dots.set(step.key, step);
+  for (const branch of timeline.branches) {
+    dots.set(branch.key, { key: branch.key, label: branch.label, status: branch.status, date: branch.date, paused: branch.paused });
+    for (const next of branch.next) dots.set(next.key, next);
+  }
+  const main = MAIN_KEYS.map((key) => dots.get(key)).filter((dot): dot is TimelineDot => Boolean(dot));
+  const side = SIDE_KEYS.map((key) => dots.get(key)).filter((dot): dot is TimelineDot => Boolean(dot));
 
   return (
     <div>
-      <div className="flex w-max items-start py-1" aria-hidden="true">
-          {timeline.steps.map((step, index) => (
-            <Step key={step.key} dot={step} first={index === 0} />
+      <div className="flex items-start gap-4">
+        <ol className="grid min-w-0 flex-1 grid-cols-6" aria-hidden="true">
+          {main.map((dot, index) => (
+            <li key={dot.key} className="relative flex min-w-0 flex-col items-center px-1 text-center">
+              {index > 0 ? (
+                <span
+                  className={`absolute top-[7px] right-1/2 left-0 h-0.5 ${dot.status === "complete" || dot.status === "current" ? "bg-[#14343a]" : "bg-[#d9d3c7]"}`}
+                />
+              ) : null}
+              <Dot dot={dot} />
+              <p className={`relative z-10 mt-2 text-xs leading-tight ${dot.status === "current" ? "font-semibold" : "font-medium"} ${dot.status === "dim" ? "text-muted" : ""}`}>
+                {dot.label}
+              </p>
+              <p className="text-[11px] text-muted">{dot.date ? formatWhen(dot.date) : dot.paused ? "On hold" : ""}</p>
+            </li>
           ))}
-          {offer ? (
-            <>
-              <Connector reached={offer.status === "complete" || offer.status === "current"} />
-              <Step dot={offer} first />
-              <Fork hired={offer.next.find((step) => step.key === "hired")} declined={offer.next.find((step) => step.key === "declined")} />
-            </>
-          ) : null}
-          <div className="ml-3 flex items-start gap-1 border-l border-dashed border-[#c4b8ae] pl-3">
-            {rejected ? <OffPath dot={rejected} /> : null}
-            {withdrawn ? <OffPath dot={withdrawn} /> : null}
-          </div>
-        </div>
+        </ol>
+        <ul className="mt-0.5 shrink-0 space-y-1 border-l border-[#e3dcd0] pl-3 text-xs text-muted" aria-hidden="true">
+          {side.map((dot) => (
+            <li key={dot.key} className={dot.status === "current" ? "font-semibold text-foreground" : ""}>
+              {dot.label}
+            </li>
+          ))}
+        </ul>
+      </div>
       <ol className="sr-only">
-        {timeline.steps.map((step) => (
-          <li key={step.key}>{line(step)}</li>
+        {main.map((dot) => (
+          <li key={dot.key}>{line(dot)}</li>
         ))}
-        {timeline.branches.map((branch) => (
-          <li key={branch.key}>
-            {line(branch)}
-            {branch.next.length ? (
-              <ol>
-                {branch.next.map((step) => (
-                  <li key={step.key}>{line(step)}</li>
-                ))}
-              </ol>
-            ) : null}
-          </li>
+        {side.map((dot) => (
+          <li key={dot.key}>{line(dot)}</li>
         ))}
         {timeline.onHold ? <li>On hold</li> : null}
       </ol>
@@ -67,62 +75,13 @@ function line(dot: TimelineDot) {
   return `${dot.label}: ${dot.status}, ${when}${paused}`;
 }
 
-function Step({ dot, first }: { dot: TimelineDot; first?: boolean }) {
-  return (
-    <div className="flex items-start">
-      {first ? null : <Connector reached={dot.status === "complete" || dot.status === "current"} />}
-      <DotColumn dot={dot} />
-    </div>
-  );
-}
-
-function Connector({ reached }: { reached: boolean }) {
-  return <span className={`mt-[7px] h-0.5 w-5 shrink-0 ${reached ? "bg-[#14343a]" : "bg-[#d9d3c7]"}`} />;
-}
-
-function Fork({ hired, declined }: { hired?: TimelineDot; declined?: TimelineDot }) {
-  return (
-    <div className="flex items-stretch">
-      <span className="mt-[7px] h-0.5 w-3 shrink-0 bg-[#d9d3c7]" />
-      <div className="flex flex-col justify-between gap-2 border-l border-[#d9d3c7] py-0.5 pl-2">
-        {hired ? <DotColumn dot={hired} /> : null}
-        {declined ? <DotColumn dot={declined} /> : null}
-      </div>
-    </div>
-  );
-}
-
-function OffPath({ dot }: { dot: TimelineDot }) {
-  return <DotColumn dot={dot} tone="off" />;
-}
-
-function DotColumn({ dot, tone = "main" }: { dot: TimelineDot; tone?: "main" | "off" }) {
-  const active = dot.status === "current" || dot.status === "complete";
-  const ring =
-    tone === "off"
-      ? active
-        ? "border-[#9b3b2f] bg-[#9b3b2f]"
-        : "border-[#c4b8ae] bg-white"
-      : dot.paused
-        ? "border-warning bg-warning"
-        : dot.status === "current"
-          ? "border-[#1f6f78] bg-[#1f6f78]"
-          : dot.status === "complete"
-            ? "border-[#14343a] bg-[#14343a]"
-            : "border-[#c8c2b6] bg-white";
-  const muted = dot.status === "dim" || (tone === "off" && !active);
-  return (
-    <div className={`w-20 shrink-0 ${muted ? "opacity-45" : ""}`} title={dot.paused ? "On hold" : undefined}>
-      <span className={`inline-block size-4 rounded-full border-2 ${ring}`} />
-      <p className={`mt-1 text-xs leading-tight whitespace-nowrap ${dot.status === "current" ? "font-semibold" : "font-medium"} ${tone === "off" && active ? "text-[#9b3b2f]" : ""}`}>
-        {dot.label}
-      </p>
-      {dot.date || dot.status === "complete" || dot.status === "current" ? (
-        <p className="text-[11px] text-muted">{dot.date ? formatWhen(dot.date) : "—"}</p>
-      ) : (
-        <p className="text-[11px] text-transparent">—</p>
-      )}
-      {dot.paused ? <p className="text-[11px] text-warning">On hold</p> : null}
-    </div>
-  );
+function Dot({ dot }: { dot: TimelineDot }) {
+  const filled = dot.status === "complete" || dot.status === "current" || dot.paused;
+  const ring = dot.status === "current" || dot.paused ? "ring-2 ring-[#1f6f78] ring-offset-2" : "";
+  const color = dot.paused
+    ? "border-warning bg-warning"
+    : filled
+      ? "border-[#14343a] bg-[#14343a]"
+      : "border-[#c8c2b6] bg-white";
+  return <span className={`relative z-10 inline-block size-4 rounded-full border-2 ${color} ${ring}`} />;
 }

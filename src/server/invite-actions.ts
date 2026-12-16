@@ -2,6 +2,7 @@
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
 import { getDb } from "@/db";
 import { activities, applications, positions, stages } from "@/db/schema";
@@ -44,4 +45,5 @@ export async function recordInvitationAction(applicationId: string) {
   revalidatePath("/in-process");
   revalidatePath(`/positions/${current.positionSlug}`);
   revalidatePath(`/applications/${applicationId}`);
+  redirect(`/applications/${applicationId}`);
 }
