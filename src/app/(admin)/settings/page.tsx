@@ -7,6 +7,7 @@ const links = [
   { href: "/settings/stages", title: "Stages", detail: "The path an application moves through." },
   { href: "/settings/tracks", title: "Tracks", detail: "Labels for positions, such as Consulting." },
   { href: "/settings/emails", title: "Emails", detail: "Templates and when they are sent." },
+  { href: "/import", title: "CSV import", detail: "One-off loads. New applications come in through a position form." },
 ];
 
 export default function SettingsPage() {

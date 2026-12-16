@@ -53,6 +53,7 @@ const defaultDeps: IntakeDeps = {
 export async function processIntake(
   payload: FormbricksPayload,
   deps: IntakeDeps = defaultDeps,
+  options?: { positionId?: string; fieldMap?: Record<string, string> },
 ): Promise<IntakeResult> {
   if (payload.event !== "responseFinished") {
     throw new IntakeError(200, "Ignored event");
@@ -74,7 +75,7 @@ export async function processIntake(
       if (!existing[0].resumePath) {
         const position = await findPositionForPayload(tx, payload, null);
         if (position) {
-          const mapped = mapFieldMap({ fieldMap: position.fieldMap ?? {}, data: answers, dataByQuestionCode: byCode });
+          const mapped = mapFieldMap({ fieldMap: options?.fieldMap ?? position.fieldMap ?? {}, data: answers, dataByQuestionCode: byCode });
           await copyResume(tx, deps, existing[0].applicantId, existing[0].id, mapped);
         }
       }
@@ -88,13 +89,15 @@ export async function processIntake(
 
     const surveyId = payload.data?.surveyId ?? null;
     const mappedPreview = mapFieldMap({ fieldMap: {}, data: answers, dataByQuestionCode: byCode });
-    const position = await findPositionForPayload(tx, payload, mappedPreview.positionSlug);
+    const position = options?.positionId
+      ? (await tx.select().from(positions).where(eq(positions.id, options.positionId)).limit(1))[0]
+      : await findPositionForPayload(tx, payload, mappedPreview.positionSlug);
     if (!position) {
       throw new IntakeError(422, "No position matches this response");
     }
 
     const mapped = mapFieldMap({
-      fieldMap: position.fieldMap ?? {},
+      fieldMap: options?.fieldMap ?? position.fieldMap ?? {},
       data: answers,
       dataByQuestionCode: byCode,
     });
@@ -174,7 +177,7 @@ export async function processIntake(
       applicationId,
       actor: "system",
       type: "note",
-      body: "Application received from Formbricks.",
+      body: options?.positionId ? "Application received from the position form." : "Application received from Formbricks.",
       metadata: { responseId, surveyId },
     });
 
