@@ -31,6 +31,7 @@ export async function changeStageAction(applicationId: string, formData: FormDat
     .select({
       stageId: applications.stageId,
       label: stages.label,
+      key: stages.key,
       positionSlug: positions.slug,
     })
     .from(applications)
@@ -56,6 +57,7 @@ export async function changeStageAction(applicationId: string, formData: FormDat
     actor: "admin",
     type: "stage_change",
     body: `Stage changed from ${current.label} to ${next.label}.`,
+    metadata: { fromStage: current.key, toStage: next.key },
   });
   await safeFireEmailEvent("stage_entered", applicationId, admin.id);
   revalidatePath("/applicants");

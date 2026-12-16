@@ -232,6 +232,7 @@ export async function getApplicationDetail(id: string) {
       type: activities.type,
       actor: activities.actor,
       body: activities.body,
+      metadata: activities.metadata,
       createdAt: activities.createdAt,
       adminName: admins.name,
     })
