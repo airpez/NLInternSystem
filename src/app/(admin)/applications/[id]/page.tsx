@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ApplicantDocuments } from "@/components/applicant-documents";
+import { ScoreCard } from "@/components/score-card";
 import { StageTimeline } from "@/components/stage-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,9 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { addNoteAction, assignOwnerAction, changeStageAction, updateNextStepAction } from "@/server/actions";
 import { displayNextStep } from "@/lib/in-process";
+import { readSnapshot } from "@/lib/rubric-score";
 import { getApplicationDetail, listActiveAdmins, listStages } from "@/server/queries";
+import { editableRubric, listPositionRubrics } from "@/server/rubric-store";
 import { displayAnswer, fieldLabel, formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
 
 export default function ApplicationPage({
@@ -38,7 +41,14 @@ async function ApplicationContent({
   const query = await searchParams;
   const detail = await getApplicationDetail(id);
   if (!detail) notFound();
-  const [stageList, adminList] = await Promise.all([listStages(), listActiveAdmins()]);
+  const [stageList, adminList, positionRubrics] = await Promise.all([
+    listStages(),
+    listActiveAdmins(),
+    listPositionRubrics(detail.position.id),
+  ]);
+  const snapshot = readSnapshot(detail.application.scoreBreakdown);
+  const rubric =
+    positionRubrics.find((item) => item.id === detail.application.rubricId) ?? (await editableRubric(positionRubrics));
   const { applicant, application, position, stage, ownerName, timeline } = detail;
   const links = [
     ["GitHub", applicant.githubUrl],
@@ -67,6 +77,7 @@ async function ApplicationContent({
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <div className="space-y-4">
+          <ScoreCard applicationId={application.id} rubric={rubric} snapshot={snapshot} />
           <Card className="grid gap-4 p-4 sm:grid-cols-2">
             <Fact label="Phone" value={applicant.phone} />
             <Fact label="School" value={applicant.school} />

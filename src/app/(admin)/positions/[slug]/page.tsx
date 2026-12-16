@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { ApplicantsTable } from "@/components/applicants-table";
 import { FormBuilder } from "@/components/form-builder";
+import { ScoringEditor } from "@/components/scoring-editor";
 import { FormbricksHelp } from "@/components/formbricks-help";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -16,13 +17,17 @@ import { getDb } from "@/db";
 import { formFields, forms } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { getPositionBySlug, listActiveAdmins, listApplications } from "@/server/queries";
+import { tierLabel } from "@/lib/rubric-score";
+import { scoringAiStatus } from "@/server/scoring-ai";
+import { copyRubricAction, createDraftRubricAction } from "@/server/rubric-actions";
+import { editableRubric, listPositionRubrics, listRubricChoices, subjectsForPosition } from "@/server/rubric-store";
 
 export default function PositionPage({
   params,
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; rescored?: string }>;
 }) {
   return (
     <Suspense fallback={<p className="text-sm text-muted">Loading position…</p>}>
@@ -36,13 +41,20 @@ async function PositionContent({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; saved?: string; rescored?: string }>;
 }) {
   const { slug } = await params;
   const query = await searchParams;
   const position = await getPositionBySlug(slug);
   if (!position) notFound();
-  const [rows, admins] = await Promise.all([listApplications(slug), listActiveAdmins()]);
+  const [rows, admins, positionRubrics, rubricChoices, subjects] = await Promise.all([
+    listApplications(slug),
+    listActiveAdmins(),
+    listPositionRubrics(position.id),
+    listRubricChoices(),
+    subjectsForPosition(position.id),
+  ]);
+  const rubric = await editableRubric(positionRubrics);
   const db = getDb();
   const [form] = await db.select().from(forms).where(eq(forms.positionId, position.id)).limit(1);
   const fields = form
@@ -63,6 +75,10 @@ async function PositionContent({
       </header>
       {query.error === "field-map" ? <p className="text-sm text-warning">Field map must be a JSON object of strings.</p> : null}
       {query.error === "scoring" ? <p className="text-sm text-warning">Scoring config must be a JSON object.</p> : null}
+      {query.error === "rubric" ? <p className="text-sm text-warning">The rubric could not be saved. Check that every factor has a name.</p> : null}
+      {query.error === "rubric-locked" ? <p className="text-sm text-warning">Only a draft rubric can be edited. Copy it to a new draft first.</p> : null}
+      {query.saved === "rubric" ? <p className="text-sm text-muted">Draft saved. Scores were not changed.</p> : null}
+      {query.saved === "approved" ? <p className="text-sm text-muted">Rubric approved. Re-score when you want new totals. Stages stay as they are.</p> : null}
       <Card className="p-4">
         <h2 className="font-semibold">Formbricks</h2>
         <div className="mt-3">
@@ -105,6 +121,62 @@ async function PositionContent({
           form={form ?? null}
           fields={fields}
         />
+      </Card>
+      <Card className="space-y-3 p-4">
+        <h2 className="font-semibold">Scoring</h2>
+        {rubric ? (
+          <ScoringEditor
+            aiReason={scoringAiStatus().reason}
+            choices={rubricChoices
+              .filter((choice) => choice.id !== rubric.id)
+              .map((choice) => ({ id: choice.id, label: `${choice.positionTitle} · ${choice.title} · v${choice.version}` }))}
+            comparisons={
+              query.rescored
+                ? subjects.map((person) => ({
+                    name: person.name,
+                    before: person.snapshot?.previous
+                      ? `${person.snapshot.previous.total ?? "—"} ${person.snapshot.previous.tier ?? ""}`.trim()
+                      : "—",
+                    after: person.snapshot ? `${person.snapshot.total ?? "—"} ${tierLabel(person.snapshot)}` : "—",
+                  }))
+                : []
+            }
+            formFields={fields.map((field) => ({ key: field.key, label: field.label }))}
+            positionId={position.id}
+            previews={subjects.map((person) => ({
+              applicationId: person.applicationId,
+              name: person.name,
+              subject: person.subject,
+            }))}
+            rubric={rubric}
+            slug={position.slug}
+          />
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">No rubric yet. A rubric labels applicants. It does not reject them or move their stage.</p>
+            <form action={createDraftRubricAction}>
+              <input name="positionId" type="hidden" value={position.id} />
+              <input name="slug" type="hidden" value={position.slug} />
+              <Button type="submit">Start a draft</Button>
+            </form>
+            {rubricChoices.length ? (
+              <form action={copyRubricAction} className="flex flex-wrap items-center gap-2">
+                <input name="positionId" type="hidden" value={position.id} />
+                <input name="slug" type="hidden" value={position.slug} />
+                <select className="h-9 rounded-md border border-border bg-white px-3 text-sm" name="sourceId" aria-label="Copy a rubric">
+                  {rubricChoices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.positionTitle} · {choice.title}
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit" variant="outline">
+                  Copy rubric
+                </Button>
+              </form>
+            ) : null}
+          </div>
+        )}
       </Card>
       <ApplicantsTable rows={rows} showPosition={false} admins={admins.map((admin) => ({ id: admin.id, name: admin.name }))} />
     </div>

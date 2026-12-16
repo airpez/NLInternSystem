@@ -9,6 +9,7 @@ import { activities, admins, applicants, applications, positions, stages, tracks
 import { isNextLayerEmail, normalizeEmail } from "@/lib/access";
 import { mapCsvRows, parseCsv } from "@/lib/csv";
 import { evaluateRequirements, type ScoringConfig } from "@/lib/scoring";
+import { insertRubric, loadRubric } from "@/server/rubric-store";
 import { prepareTrack } from "@/lib/tracks";
 import { slugify } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
@@ -455,15 +456,30 @@ export async function createPositionAction(formData: FormData) {
   if (!title || !activeTrack || !slug) {
     redirect("/positions?error=invalid");
   }
-  await getDb().insert(positions).values({
-    title,
-    slug,
-    track,
-    status: "draft",
-    createdBy: admin.id,
-    fieldMap: {},
-    scoringConfig: {},
-  });
+  const [created] = await getDb()
+    .insert(positions)
+    .values({
+      title,
+      slug,
+      track,
+      status: "draft",
+      createdBy: admin.id,
+      fieldMap: {},
+      scoringConfig: {},
+    })
+    .returning({ id: positions.id });
+  const copyFrom = String(formData.get("copyRubricId") ?? "");
+  if (created && copyFrom) {
+    const source = await loadRubric(copyFrom);
+    if (source) {
+      await insertRubric({
+        positionId: created.id,
+        createdBy: admin.id,
+        copiedFromId: source.id,
+        draft: { title: `Copy of ${source.title}`, factors: source.factors, rules: source.rules },
+      });
+    }
+  }
   revalidatePath("/positions");
   redirect(`/positions/${slug}`);
 }

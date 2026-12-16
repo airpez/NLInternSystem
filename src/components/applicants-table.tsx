@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ownerFilterOptions } from "@/lib/owners";
+import { compareScoreOrder } from "@/lib/rubric-score";
 import type { ApplicantTableRow } from "@/server/queries";
 import { assignOwnersAction } from "@/server/actions";
 import { formatWhen, locationLabel, requirementText, requirementVariant, scoreLabel, usBasedPresentation } from "@/lib/utils";
@@ -91,6 +92,7 @@ export function ApplicantsTable({
       { accessorKey: "autoScore", header: "Auto score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
       { accessorKey: "reviewerScore", header: "Reviewer score", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
       { accessorKey: "totalScore", header: "Total", cell: ({ getValue }) => scoreLabel(getValue<string | null>()) },
+      { accessorKey: "scoreTier", header: "Tier", cell: ({ getValue }) => getValue<string | null>() || "—" },
       {
         accessorKey: "lastActivityAt",
         header: "Last activity",
@@ -224,7 +226,7 @@ export function ApplicantsTable({
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td className="px-3 py-8 text-muted" colSpan={showPosition ? 13 : 12}>
+                <td className="px-3 py-8 text-muted" colSpan={columns.length + 1}>
                   No applicants match these filters.
                 </td>
               </tr>
@@ -273,12 +275,34 @@ function sortWithRequirementsLast(rows: LegacyRow<TableRow>[], sorting: SortingS
       return a.original.meetsRequirements ? -1 : 1;
     }
     for (const sort of sorting) {
+      if (sort.id === "totalScore") {
+        const left = scoreNumber(a.original.totalScore);
+        const right = scoreNumber(b.original.totalScore);
+        if (left !== right) {
+          if (left == null) return 1;
+          if (right == null) return -1;
+          const compared = left - right;
+          return sort.desc ? -compared : compared;
+        }
+        const tied = compareScoreOrder(
+          { total: left, tieBreak: a.original.tieBreak },
+          { total: right, tieBreak: b.original.tieBreak },
+        );
+        if (tied !== 0) return tied;
+        continue;
+      }
       const compared = compareValues(a.getValue(sort.id), b.getValue(sort.id));
       if (compared !== 0) return sort.desc ? -compared : compared;
     }
     return 0;
   });
   return sorted;
+}
+
+function scoreNumber(value: string | null) {
+  if (value == null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
 function compareValues(a: unknown, b: unknown) {

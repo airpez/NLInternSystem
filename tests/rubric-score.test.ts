@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+
+import { jeremyRubric, positiveMax } from "@/lib/rubric";
+import {
+  compareScoreOrder,
+  judgmentPrompt,
+  scoreRubric,
+  type ReviewerPicks,
+  type ScoreSubject,
+} from "@/lib/rubric-score";
+
+const rubric = { id: "rubric-1", version: 1, ...jeremyRubric() };
+
+function subject(patch: {
+  answers?: ScoreSubject["answers"];
+  resumeText?: string;
+  hasResumeFile?: boolean;
+  appliedAt?: string | null;
+  applicant?: Partial<ScoreSubject["applicant"]>;
+} = {}): ScoreSubject {
+  return {
+    answers: patch.answers ?? {},
+    resumeText: patch.resumeText ?? "",
+    hasResumeFile: patch.hasResumeFile ?? false,
+    appliedAt: patch.appliedAt ?? "2026-08-01",
+    applicant: {
+      usBased: true,
+      school: "State University",
+      yearOrGrad: null,
+      major: null,
+      basedIn: "Austin, TX",
+      keySkills: null,
+      notableWork: null,
+      resumeAttached: null,
+      whyThisScore: null,
+      emailText: null,
+      gradDate: null,
+      name: "Sample",
+      ...patch.applicant,
+    },
+  };
+}
+
+function picks(input: Record<string, string | number | Record<string, string>>): ReviewerPicks {
+  const next: ReviewerPicks = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value === "number") next[key] = { count: value };
+    else if (typeof value === "string") next[key] = { levelId: value };
+    else next[key] = { parts: value };
+  }
+  return next;
+}
+
+const full = {
+  hands_on: "both",
+  tech_stack: 4,
+  availability: "feb",
+  level_stage: "early_grad",
+  work_auth: "authorized",
+  applied_for: "internship",
+  materials: { resume: "file", note: "specific" },
+  liberty: "no",
+  overqualified: "none",
+};
+
+describe("position rubric", () => {
+  it("adds Jeremy's factors to a max of 100 and leaves the deduction off that total", () => {
+    expect(positiveMax(rubric.factors)).toBe(100);
+    expect(rubric.factors.find((factor) => factor.key === "overqualified")?.maxPoints).toBe(0);
+    expect(rubric.title).toBe("Proposed Dec 15");
+  });
+
+  it("matches Jeremy's manual totals when those levels are chosen", () => {
+    const sheets: [string, number, Record<string, string | number | Record<string, string>>][] = [
+      ["Hengli Wang", 90, { ...full, level_stage: "later_grad", materials: { resume: "file", note: "some" } }],
+      ["Rishi Sadineni", 88, { ...full, level_stage: "later_grad", materials: { resume: "link", note: "some" } }],
+      ["Shobhit Mishra", 85, { ...full, availability: "part_time", level_stage: "later_grad", materials: { resume: "file", note: "some" } }],
+      ["Piyush Patni", 85, { ...full, availability: "part_time", level_stage: "later_grad", materials: { resume: "file", note: "some" } }],
+      ["Rishith Dadi", 85, { ...full, availability: "part_time", level_stage: "later_grad", materials: { resume: "file", note: "some" } }],
+      ["Fedi Limem", 82, { ...full, hands_on: "one", materials: { resume: "link", note: "some" } }],
+      ["Shubham Padkonde", 79, { ...full, hands_on: "one", level_stage: "later_grad", materials: { resume: "file", note: "generic" } }],
+      ["Shane Adigun", 79, { ...full, hands_on: "one", level_stage: "later_grad", materials: { resume: "file", note: "generic" } }],
+    ];
+    for (const [name, total, chosen] of sheets) {
+      const scored = scoreRubric({ rubric, subject: subject({ applicant: { name } }), picks: picks(chosen) });
+      expect(scored.total, name).toBe(total);
+      expect(scored.tier, name).toBe(total >= 80 ? "Interview" : "Maybe");
+      expect(scored.complete).toBe(true);
+      expect(scored).not.toHaveProperty("stage");
+    }
+  });
+
+  it("scores mapped applicant fields and leaves unmapped factors for a person", () => {
+    const scored = scoreRubric({
+      rubric,
+      subject: subject({
+        hasResumeFile: true,
+        applicant: { usBased: false, school: "Liberty University", emailText: "I need CPT sponsorship" },
+      }),
+    });
+    const work = scored.factors.find((factor) => factor.key === "work_auth");
+    const liberty = scored.factors.find((factor) => factor.key === "liberty");
+    const hands = scored.factors.find((factor) => factor.key === "hands_on");
+    expect(work?.auto?.levelId).toBe("needs_visa");
+    expect(work?.auto?.points).toBe(0);
+    expect(work?.auto?.evidence).toBe("US-based: no");
+    expect(liberty?.applied?.points).toBe(5);
+    expect(hands?.applied).toBeNull();
+    expect(scored.manualKeys).toContain("hands_on");
+    expect(scored.complete).toBe(false);
+    expect(scored.total).toBeNull();
+    expect(scored.tier).toBeNull();
+    expect(scored.flags.map((flag) => flag.id)).toEqual(expect.arrayContaining(["outside_us", "visa"]));
+    expect(scored.flags.map((flag) => flag.id)).not.toContain("no_resume");
+  });
+
+  it("keeps a reviewer override beside the auto value", () => {
+    const scored = scoreRubric({
+      rubric,
+      subject: subject(),
+      picks: picks({ ...full, work_auth: "needs_visa" }),
+    });
+    const work = scored.factors.find((factor) => factor.key === "work_auth");
+    expect(work?.auto?.points).toBe(10);
+    expect(work?.reviewer?.points).toBe(0);
+    expect(work?.applied?.points).toBe(0);
+    expect(scored.total).toBe(85);
+  });
+
+  it("applies only the largest deduction", () => {
+    const custom = {
+      ...rubric,
+      factors: rubric.factors.map((factor) =>
+        factor.key === "overqualified"
+          ? {
+              ...factor,
+              levels: [
+                {
+                  id: "senior",
+                  label: "Senior",
+                  points: -20,
+                  earns: "Senior title",
+                  map: { source: "applicant" as const, key: "notable_work" as const, op: "contains" as const, value: "staff" },
+                },
+                {
+                  id: "mid",
+                  label: "Mid",
+                  points: -10,
+                  earns: "Three years",
+                  map: { source: "applicant" as const, key: "notable_work" as const, op: "contains" as const, value: "engineer" },
+                },
+                { id: "none", label: "None", points: 0, earns: "Otherwise", fallback: true },
+              ],
+            }
+          : factor,
+      ),
+    };
+    const chosen = { ...full } as Record<string, string | number | Record<string, string>>;
+    delete chosen.overqualified;
+    const scored = scoreRubric({
+      rubric: custom,
+      subject: subject({ applicant: { notableWork: "Staff engineer" } }),
+      picks: picks(chosen),
+    });
+    const deduction = scored.factors.find((factor) => factor.key === "overqualified");
+    expect(deduction?.auto?.points).toBe(-20);
+    expect(deduction?.reviewer).toBeNull();
+    expect(scored.rawTotal).toBe(75);
+  });
+
+  it("caps, banks, and marks not eligible without a stage change", () => {
+    const capped = scoreRubric({
+      rubric,
+      subject: subject(),
+      picks: picks({ ...full, availability: "summer_2027" }),
+    });
+    expect(capped.rawTotal).toBe(80);
+    expect(capped.total).toBe(79);
+    expect(capped.tier).toBe("Maybe");
+    expect(capped.cutoffs.map((cutoff) => cutoff.id)).toContain("X4");
+
+    const school = scoreRubric({
+      rubric,
+      subject: subject(),
+      picks: picks({ ...full, level_stage: "high_school" }),
+    });
+    expect(school.tier).toBe("Not eligible");
+    expect(school.cutoffs.map((cutoff) => cutoff.id)).toContain("X1");
+    expect(school).not.toHaveProperty("stage");
+
+    const bank = scoreRubric({
+      rubric,
+      subject: subject(),
+      picks: picks({ ...full, applied_for: "full_time_only" }),
+    });
+    expect(bank.bank).toBe("FDE bank");
+    expect(bank.ranked).toBe(false);
+    expect(bank.tier).toBe("Interview");
+  });
+
+  it("scores someone abroad at the US level only when the switch is on", () => {
+    const abroad = subject({ applicant: { usBased: false }, hasResumeFile: false });
+    const off = scoreRubric({ rubric, subject: abroad });
+    expect(off.factors.find((factor) => factor.key === "work_auth")?.applied?.points).toBe(0);
+    expect(off.flags.map((flag) => flag.id)).toContain("outside_us");
+
+    const on = scoreRubric({
+      rubric: {
+        ...rubric,
+        rules: {
+          ...rubric.rules,
+          switches: rubric.rules.switches.map((item) => ({ ...item, enabled: true })),
+        },
+      },
+      subject: abroad,
+    });
+    expect(on.factors.find((factor) => factor.key === "work_auth")?.applied?.points).toBe(10);
+    expect(on.factors.find((factor) => factor.key === "work_auth")?.applied?.evidence).toMatch(/Switch on/);
+    expect(on.flags.map((flag) => flag.id)).toContain("outside_us");
+  });
+
+  it("breaks ties by start date, then hands-on, then earlier application", () => {
+    const later = { total: 85, tieBreak: [15, 30, "2026-09-01"] as (number | string | null)[] };
+    const earlier = { total: 85, tieBreak: [15, 30, "2026-08-01"] as (number | string | null)[] };
+    const strongerHands = { total: 85, tieBreak: [15, 22, "2026-01-01"] as (number | string | null)[] };
+    const soonerStart = { total: 85, tieBreak: [10, 30, "2026-01-01"] as (number | string | null)[] };
+    expect(compareScoreOrder(earlier, later)).toBeLessThan(0);
+    expect(compareScoreOrder(later, strongerHands)).toBeLessThan(0);
+    expect(compareScoreOrder(soonerStart, earlier)).toBeGreaterThan(0);
+    expect(compareScoreOrder({ total: null, tieBreak: [] }, { total: 1, tieBreak: [] })).toBeGreaterThan(0);
+  });
+
+  it("tells a model to use the lowest supported level and to quote evidence", () => {
+    const prompt = judgmentPrompt(rubric.factors[0], subject({ resumeText: "Built a Docker pipeline." }));
+    expect(prompt).toMatch(/lowest level the evidence supports/);
+    expect(prompt).toMatch(/not stated/);
+    expect(prompt).toMatch(/Never guess/);
+    expect(prompt).toMatch(/Quote the evidence/);
+    expect(prompt).toMatch(/Docker pipeline/);
+  });
+});

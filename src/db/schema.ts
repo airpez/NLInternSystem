@@ -14,6 +14,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 import type { ScoringConfig } from "@/lib/scoring";
+import type { FactorDef, RubricRules } from "@/lib/rubric";
+import type { ScoreSnapshot } from "@/lib/rubric-score";
 
 /**
  * Query mirror of supabase/migrations. Deploys use those SQL files, not Drizzle Kit.
@@ -80,6 +82,35 @@ export const forms = pgTable("forms", {
   createdBy: uuid("created_by").references(() => admins.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rubrics = pgTable("rubrics", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  positionId: uuid("position_id")
+    .notNull()
+    .references(() => positions.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  title: text("title").notNull(),
+  status: text("status").notNull().default("draft"),
+  rules: jsonb("rules").$type<RubricRules>().notNull(),
+  copiedFromId: uuid("copied_from_id"),
+  createdBy: uuid("created_by").references(() => admins.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rubricFactors = pgTable("rubric_factors", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  rubricId: uuid("rubric_id")
+    .notNull()
+    .references(() => rubrics.id, { onDelete: "cascade" }),
+  sortOrder: integer("sort_order").notNull(),
+  key: text("key").notNull(),
+  name: text("name").notNull(),
+  maxPoints: integer("max_points").notNull(),
+  whyItMatters: text("why_it_matters").notNull().default(""),
+  style: text("style").notNull(),
+  definition: jsonb("definition").$type<Partial<FactorDef>>().notNull().default({}),
 });
 
 export const formFields = pgTable("form_fields", {
@@ -158,7 +189,9 @@ export const applications = pgTable(
     autoScore: numeric("auto_score"),
     reviewerScore: numeric("reviewer_score"),
     totalScore: numeric("total_score"),
-    scoreBreakdown: jsonb("score_breakdown").notNull().default([]),
+    scoreTier: text("score_tier"),
+    rubricId: uuid("rubric_id").references(() => rubrics.id, { onDelete: "set null" }),
+    scoreBreakdown: jsonb("score_breakdown").$type<ScoreSnapshot | unknown[]>().notNull().default([]),
     meetsRequirements: boolean("meets_requirements").notNull().default(true),
     requirementReasons: jsonb("requirement_reasons").$type<string[]>().notNull().default([]),
     stageEnteredAt: timestamp("stage_entered_at", { withTimezone: true }).notNull().defaultNow(),
@@ -279,6 +312,8 @@ export const schema = {
   positions,
   forms,
   formFields,
+  rubrics,
+  rubricFactors,
   applicants,
   applicantDocuments,
   importRuns,
